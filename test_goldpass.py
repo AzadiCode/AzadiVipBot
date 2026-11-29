@@ -838,7 +838,7 @@ class EndToEnd(BotBase):
 
         self.cmd(gp.cmd_closeday, OWNER, "/closeday 2654", ["2654"])
         self.assertTrue(any(gp.t("signal_result_dm", sid=sid, direction=gp.DIRECTION_FA["BUY"], entry="2650.00",
-                                 exit_price="2654.00", lot="0.10", net="+$40.00") == m for m in self.bot.texts(7)))
+                                 exit_price="2654.00", lot="0.10", net=gp.fmt_pnl(40)) == m for m in self.bot.texts(7)))
         self.cmd(gp.cmd_settle, OWNER, "/settle")
         inv = gp.storage.invoices.get({"uid": 7})
         self.assertEqual(inv["amount"], 8.0)                       # ۴۰ × ۲۰٪
@@ -1088,6 +1088,46 @@ class Webhook(unittest.TestCase):
     def test_secret_comes_from_token_only(self):
         self.assertEqual(len(self.gp.WEBHOOK_SECRET), 32)
         self.assertNotIn(self.gp.BOT_TOKEN, self.gp.WEBHOOK_SECRET)
+
+
+# ══════════════════════════════════════════════════════════════════
+# رنگ دکمه‌ها و استاندارد نمادها در متن‌ها
+# ══════════════════════════════════════════════════════════════════
+
+class ButtonColors(unittest.TestCase):
+    def setUp(self):
+        self.gp = fresh()
+        self._btn = self.gp.InlineKeyboardButton
+        self.made = []
+        self.gp.InlineKeyboardButton = lambda text, **kw: self.made.append((text, kw)) or (text, kw)
+        self.gp.InlineKeyboardMarkup = lambda rows: rows
+
+    def tearDown(self):
+        self.gp.InlineKeyboardButton = self._btn
+
+    def test_styles_are_valid_and_keys_exist(self):
+        for k, v in self.gp.BTN_STYLE.items():
+            self.assertIn(k, self.gp.BTN, k)
+            self.assertIn(v, ("primary", "success", "danger"), k)
+
+    def test_kb_applies_color_by_label(self):
+        B = self.gp.BTN
+        self.gp.kb([(B["get_signal"], "x"), (B["a_reject"], "y"), (B["main"], "z")])
+        self.assertEqual(self.made[0][1].get("style"), "success")
+        self.assertEqual(self.made[1][1].get("style"), "danger")
+        self.assertNotIn("style", self.made[2][1])          # بازگشت = بدون رنگ
+
+    def test_reject_and_approve_never_share_color(self):
+        S = self.gp.BTN_STYLE
+        self.assertNotEqual(S["a_approve"], S["a_reject"])
+
+
+class TextSymbols(unittest.TestCase):
+    def test_only_simple_symbols_in_texts(self):
+        gp = fresh()
+        bad = set("→←⇒🔔✅❌⚠️📊💰📈📉🔥✔✖⭐❗▶◀▪▫◼◻◾◽")
+        for k, v in list(gp.TEXTS.items()) + list(gp.BTN.items()):
+            self.assertFalse(bad & set(v), k)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

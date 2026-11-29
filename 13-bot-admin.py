@@ -381,7 +381,7 @@ async def cmd_closesignal(update, ctx, uid):
 
 @admin_cmd("*", "/correctsignal شناسه قیمت‌خروج [علت]", 2)
 async def cmd_correctsignal(update, ctx, uid):
-    res = close_signal(ctx.args[0], ctx.args[1], " ".join(ctx.args[2:]) or "correction", uid, correction=True)
+    res = close_signal(ctx.args[0], ctx.args[1], " ".join(ctx.args[2:]) or "اصلاح نتیجه", uid, correction=True)
     await notify_results(ctx.bot, res)
     await safe_send(ctx.bot, uid, t("a_signal_closed", sid=ctx.args[0], count=len(res["participations"])))
 

@@ -58,7 +58,8 @@ def set_setting(key: str, raw, actor: int):
         if key.startswith("fee_pct") and val is not None and not 0 <= val <= 100:
             raise ValueError("بین ۰ تا ۱۰۰")
     except Exception as e:
-        raise GoldError("err_setting_value", detail=str(e))
+        msg = str(e)
+        raise GoldError("err_setting_value", detail=msg if re.search(r"[\u0600-\u06FF]", msg) else "مقدار واردشده معتبر نیست")
     old = cfg().get(key)
     doc = storage.settings.get({"key": "main"}) or {}
     values = dict(doc.get("values", {}))
@@ -111,7 +112,9 @@ def fmt_money(x) -> str:
 
 def fmt_pnl(x) -> str:
     v = q2(x)
-    return f"+${v:,.2f}" if v > 0 else fmt_money(v)
+    if v > 0:
+        return f"▲ +${v:,.2f}"
+    return f"▼ {fmt_money(v)}" if v < 0 else fmt_money(v)
 
 def fmt_price(x) -> str:
     return f"{D(x):.2f}"

@@ -209,7 +209,7 @@ def close_signal(sid: str, exit_price, reason: str, actor: int, correction: bool
     if px is None or px <= 0:
         raise GoldError("err_setting_value", detail="قیمت خروج معتبر نیست")
     if sig["status"] == "closed" and not correction:
-        raise GoldError("err_bad_state", detail="این سیگنال قبلاً بسته شده است (برای اصلاح از correction استفاده کنید)")
+        raise GoldError("err_bad_state", detail="این سیگنال قبلاً بسته شده است (برای اصلاح نتیجه از دستور /correctsignal استفاده کنید)")
     if sig["status"] not in ("published", "closed"):
         raise GoldError("err_bad_state", detail="این سیگنال فعال نیست")
     if _book_closed(sig["day"]):
