@@ -1,34 +1,34 @@
 # -*- coding: utf-8 -*-
-# ═══ 01-core-config ═══
-# متغیرهای محیطی، تنظیمات قابل‌تغییر (با مقدار پیش‌فرض)، نقش‌ها و ابزارهای مشترک.
+"""
+GOLD PASS — ماژول ۰۱ (تنظیمات)
+════════════════════════════════════════════════════════════════════
+مسئولیت: متغیرهای محیطی، ایمپورت‌های مشترک تمام ماژول‌ها (فضای نام واحد)،
+پیش‌فرض‌های سیستم GOLD PASS (گروه‌های کارمزدی، قواعد لات ثابت، استاندارد XAUUSD،
+چرخه‌ی روزانه، مهلت‌ها و متن قوانین عضویت).
 
-import os, sys, re, csv, io, json, time, hmac, hashlib, uuid, asyncio, logging, threading, copy
-from functools import wraps
+هر مقدار «موارد بازِ» سند مشخصات (بخش ۲۰) به‌صورت تنظیم قابل تغییر از پنل مدیریت
+پیاده شده است؛ مقادیر این فایل فقط پیش‌فرض اولیه‌اند و پس از دیپلوی بدون نیاز به
+استقرار مجدد از پنل قابل تغییرند.
+"""
+
+from __future__ import annotations
+import os, sys, json, time, hmac, hashlib, uuid, asyncio, logging, threading, re
 import html as _html
-from datetime import datetime, timedelta, timezone, date, time as dtime
-from decimal import Decimal, ROUND_HALF_UP, InvalidOperation
-from typing import Optional, Any
-from zoneinfo import ZoneInfo
+import urllib.parse
+from datetime import datetime, timedelta, timezone, date as _date
+from typing import Optional
+from functools import wraps
 
-from flask import Flask, Response, request, jsonify
-from telegram import (
-    Update, InlineKeyboardButton, InlineKeyboardMarkup, Bot,
-    BotCommand, BotCommandScopeChat, BotCommandScopeDefault,
-)
+from flask import Flask, request, jsonify, g, Response, send_from_directory, redirect
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, Bot
 from telegram.constants import ParseMode
 from telegram.error import BadRequest, Forbidden, RetryAfter, TelegramError
 from telegram.ext import (
     Application, CommandHandler, CallbackQueryHandler,
     ContextTypes, MessageHandler, filters,
 )
-
-try:
-    from pymongo import MongoClient, ASCENDING, DESCENDING
-    from pymongo.errors import DuplicateKeyError
-except ImportError:                      # حالت حافظه (توسعه/تست)
-    MongoClient = None
-    DuplicateKeyError = Exception
-    ASCENDING, DESCENDING = 1, -1
+from pymongo import MongoClient
+from pymongo.errors import DuplicateKeyError
 
 logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
@@ -36,123 +36,162 @@ logging.basicConfig(
 )
 log = logging.getLogger("GoldPass")
 
-PRODUCT_NAME = "GOLD PASS"
-PRODUCT_SPEC_VERSION = "1.1"
-CONSENT_VERSION = "1.0"          # با هر تغییر در متن قوانین عضویت، این عدد را بالا ببرید
-
 
 # ══════════════════════════════════════════════════════════════════════
-# ENV
+# ENV — متغیرهای محیطی
 # ══════════════════════════════════════════════════════════════════════
-def _ids(raw: str) -> set:
-    return {int(x) for x in (raw or "").replace(" ", "").split(",") if x.strip().lstrip("-").isdigit()}
-
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
 MONGODB_URI = os.environ.get("MONGODB_URI", "").strip()
+
+# کانال انتشار اعلان سیگنال‌های ویژه (GOLD CHANNEL)
+GOLD_CHANNEL_ID = os.environ.get("GOLD_CHANNEL_ID", "").strip()
+
+# آدرس خودکار: اگر PANEL_URL ست نشده باشد، آدرس خود سرویس Render استفاده می‌شود
+PANEL_URL = (os.environ.get("PANEL_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
 API_HOST = os.environ.get("API_HOST", "0.0.0.0")
 API_PORT = int(os.environ.get("PORT", os.environ.get("API_PORT", "8000")))
-ADMIN_API_TOKEN = os.environ.get("ADMIN_API_TOKEN", "").strip()
-# وب‌هوک: آدرس عمومی سرویس (در Render خودکار از RENDER_EXTERNAL_URL خوانده می‌شود).
-# اگر هیچ‌کدام نبود (مثلاً اجرای محلی)، ربات خودکار روی پولینگ می‌ماند.
-WEBHOOK_URL = (os.environ.get("WEBHOOK_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
-WEBHOOK_SECRET = hashlib.sha256(("gp-webhook:" + BOT_TOKEN).encode()).hexdigest()[:32]   # از توکن ساخته می‌شود؛ متغیر جدید لازم نیست
 
-OWNER_IDS = _ids(os.environ.get("ADMIN_IDS", ""))        # دسترسی کامل
-REVIEWER_IDS = _ids(os.environ.get("REVIEWER_IDS", ""))  # اعتبارسنجی، استثنا، درخواست‌ها
-CHANNEL_ID = os.environ.get("GOLD_CHANNEL_ID", "").strip()
-SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "").strip()
-BOT_USERNAME = os.environ.get("BOT_USERNAME", "").strip().lstrip("@")   # در استارت از get_me پر می‌شود
+# ادمین‌های اصلی (سطح دسترسی کامل) — با کاما جدا می‌شوند
+_admin_raw = os.environ.get("ADMIN_IDS", os.environ.get("ADMIN_ID", "")).strip()
+ADMIN_IDS = {int(x) for x in _admin_raw.replace(" ", "").split(",") if x.strip().isdigit()}
 
-# نقش‌ها → مجوزها (سطح‌بندی دسترسی ادمین‌ها، بخش ۱۸ مشخصات)
-ROLE_PERMS = {
-    "owner": {"*"},
-    "reviewer": {"view", "validate", "exceptions", "requests"},
-}
+# رمز ورود ادمین‌های اصلی به پنل (الزامی برای ورود از مرورگر)
+ADMIN_PANEL_PASSWORD = os.environ.get("ADMIN_PANEL_PASSWORD", "").strip()
+
+# منطقه‌ی زمانی مرجع سیستم — پیش‌فرض: ایران (+03:30)
+_TZ_ENV = os.environ.get("TIMEZONE_OFFSET", "3.5")
+try:
+    _tz_h = float(_TZ_ENV)
+    IRAN_TZ = timezone(timedelta(hours=_tz_h))
+except Exception:
+    IRAN_TZ = timezone(timedelta(hours=3, minutes=30))
 
 
 # ══════════════════════════════════════════════════════════════════════
-# SETTINGS — همه با /set از ربات یا از API قابل تغییرند (بدون دیپلوی)
-# (نوع، پیش‌فرض، توضیح)  نوع‌ها: float int bool str float?  (float? = می‌تواند خالی باشد)
+# HELPERS — کمکی‌های مشترک
 # ══════════════════════════════════════════════════════════════════════
-SETTINGS_SCHEMA = {
-    # گروه‌های کارمزدی (بخش ۳.۳)
-    "fee_tier1_max":     ("float",  100.0, "سقف گروه اول؛ موجودی کمتر از این عدد"),
-    "fee_tier2_max":     ("float",  500.0, "سقف گروه دوم؛ موجودی تا و شامل این عدد"),
-    "fee_pct_low":       ("float",  30.0,  "درصد سهم مجموعه برای گروه اول"),
-    "fee_pct_mid":       ("float",  20.0,  "درصد سهم مجموعه برای گروه دوم"),
-    "fee_pct_high":      ("float?", None,  "درصد گروه بالاتر از سقف دوم (هنوز تعیین نشده)"),
-    # لات ثابت
-    "lot_min":           ("float",  0.01,  "کمترین لات مجاز"),
-    "lot_max":           ("float",  1.00,  "بیشترین لات مجاز"),
-    "lot_step":          ("float",  0.01,  "گام لات"),
-    "lot_max_per_1000":  ("float?", None,  "سقف لات به ازای هر ۱۰۰۰ دلار موجودی (خالی = بدون محدودیت)"),
-    # محاسبه مرجع
-    "contract_size":     ("float",  100.0, "اونس در هر لات XAUUSD"),
-    "ref_cost_per_lot":  ("float",  0.0,   "هزینه مرجع (اسپرد/کمیسیون) به دلار برای هر لات در هر معامله"),
-    # زمان
-    "timezone":          ("str",    "Asia/Tehran", "منطقه زمانی روز معاملاتی"),
-    "day_start_hour":    ("int",    0,     "ساعت شروع روز معاملاتی در منطقه زمانی (۰ تا ۲۳)"),
-    # سیگنال
-    "signal_valid_min":  ("int",    60,    "مدت اعتبار پیش‌فرض سیگنال (دقیقه)"),
-    # تسویه
-    "due_hours":         ("int",    48,    "مهلت پرداخت صورت‌حساب (ساعت)"),
-    "block_on_overdue":  ("bool",   True,  "محدودکردن مشارکت جدید در صورت سررسیدگذشته"),
-    "pay_info":          ("str",    "",    "روش پرداخت (متن نمایشی در صورت‌حساب)"),
-    # اعتبارسنجی
-    "resubmit_hours":    ("int",    48,    "مهلت پیش‌فرض ارسال ویدئوی مجدد (ساعت)"),
-    "recheck_days":      ("int",    0,     "دوره بررسی مجدد موجودی (روز)؛ ۰ = خاموش"),
-    "video_keep_days":   ("int",    90,    "نگهداری ویدئوها پس از بررسی (روز)"),
-    # استثنا
-    "exception_claim_hours":  ("int", 48,  "حداکثر فاصله ثبت ادعا از انتشار سیگنال (ساعت)"),
-    "exception_review_hours": ("int", 72,  "مهلت رسیدگی ادمین به هر ادعا (ساعت)"),
-    # پشتیبانی
-    "support_contact":   ("str",    SUPPORT_CONTACT, "شناسه یا لینک پشتیبانی"),
-}
-
-def _settings_defaults() -> dict:
-    return {k: v[1] for k, v in SETTINGS_SCHEMA.items()}
+def now_ir() -> datetime:
+    """هم‌اکنون به وقت مرجع سیستم."""
+    return datetime.now(IRAN_TZ)
 
 
-# ══════════════════════════════════════════════════════════════════════
-# HELPERS
-# ══════════════════════════════════════════════════════════════════════
-_TS_FMT = "%Y-%m-%dT%H:%M:%S.%fZ"      # قالب ثابت ⇒ مقایسه‌ی رشته‌ای = مقایسه‌ی زمانی
+def iso(dt: Optional[datetime]) -> Optional[str]:
+    """ ISO با منطقه‌ی زمانی — همیشه با آفست ذخیره می‌شود."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=IRAN_TZ)
+    return dt.isoformat()
 
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
 
-def iso(dt: datetime) -> str:
-    return dt.astimezone(timezone.utc).strftime(_TS_FMT)
-
-def now_iso() -> str:
-    return iso(utcnow())
-
-def parse_iso(s: str) -> datetime:
-    return datetime.strptime(s, _TS_FMT).replace(tzinfo=timezone.utc)
-
-def D(x) -> Decimal:
-    """تبدیل امن به Decimal (float از طریق str تا خطای دودویی وارد نشود)."""
-    if isinstance(x, Decimal):
-        return x
-    return Decimal(str(x))
-
-def q2(x) -> Decimal:
-    return D(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-def f2(x) -> float:
-    return float(q2(x))
-
-def new_id(prefix: str, n: int = 8) -> str:
-    return f"{prefix}-{uuid.uuid4().hex[:n].upper()}"
-
-_FA_DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫٬،", "01234567890123456789.,,")
-
-def norm_number(text: str) -> Optional[Decimal]:
-    """عدد را از متن (ارقام فارسی/عربی هم) می‌خواند؛ نامعتبر ⇒ None."""
-    s = (text or "").strip().translate(_FA_DIGITS).replace(",", "").replace(" ", "").replace("$", "")
-    if not re.fullmatch(r"\d+(\.\d+)?", s):
+def parse_iso(s: Optional[str]) -> Optional[datetime]:
+    if not s:
         return None
     try:
-        return Decimal(s)
-    except InvalidOperation:
+        dt = datetime.fromisoformat(s)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=IRAN_TZ)
+        return dt.astimezone(IRAN_TZ)
+    except Exception:
         return None
+
+
+def is_admin(uid: int) -> bool:
+    return uid in ADMIN_IDS
+
+
+def uid2(x) -> Optional[int]:
+    try:
+        return int(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def r2(x) -> float:
+    """گرد کردن مبالغ مالی به ۲ رقم اعشار."""
+    return round(float(x) + 0.0, 2)
+
+
+def fnum(x) -> float:
+    try:
+        return float(str(x).replace(",", "").strip())
+    except (TypeError, ValueError):
+        raise ValueError("not_a_number")
+
+
+def gen_id(prefix: str = "") -> str:
+    return f"{prefix}{uuid.uuid4().hex[:12]}"
+
+
+# ══════════════════════════════════════════════════════════════════════
+# DEFAULTS — پیش‌فرض‌های سیستم (همه از پنل مدیریت قابل تغییرند)
+# ══════════════════════════════════════════════════════════════════════
+DEFAULTS = {
+    # ── گروه‌های کارمزدی بر اساس موجودی تأییدشده (بخش ۳٫۳ سند) ──
+    # توجه: گروه «بالای ۵۰۰ دلار» در سند «هنوز تعیین نشده» است؛ مقدار پیش‌فرض
+    # ۱۵٪ صرفاً پیشنهاد اولیه است و از پنل مدیریت قابل تغییر است.
+    "fee_tiers": [
+        {"key": "t1", "label": "کمتر از ۱۰۰ دلار", "min": 0.0,    "max": 100.0, "pct": 30.0},
+        {"key": "t2", "label": "از ۱۰۰ تا ۵۰۰ دلار", "min": 100.0, "max": 500.0, "pct": 20.0},
+        {"key": "t3", "label": "بالاتر از ۵۰۰ دلار", "min": 500.0, "max": None,  "pct": 15.0},
+    ],
+
+    # ── لات ثابت (موارد بازِ سند — پیش‌فرض اولیه، قابل تغییر از پنل) ──
+    "lot_options": [0.01, 0.02, 0.05, 0.10, 0.20, 0.50, 1.00],   # گزینه‌های پیشنهادی ثبت‌نام
+    "lot_min": 0.01,
+    "lot_max": 1.00,
+    # سقف لات بر اساس موجودی (مدیریت سرمایه) — سقف‌های پیشنهادی اولیه
+    "lot_caps": [
+        {"min": 0.0,    "max": 100.0, "max_lot": 0.05},
+        {"min": 100.0,  "max": 500.0, "max_lot": 0.20},
+        {"min": 500.0,  "max": None,  "max_lot": 1.00},
+    ],
+
+    # ── استاندارد محاسبه‌ی XAUUSD (بخش ۱۰ سند) ──
+    "contract_size": {"XAUUSD": 100.0, "default": 100.0},   # اونس در هر لات
+    "costs_per_lot": 0.0,          # هزینه‌های مرجع (اسپرد/کمیسیون) به دلار به ازای هر لات — پیش‌فرض: بدون کسر
+    "pip_size": 0.1,
+
+    # ── چرخه‌ی روزانه (بخش ۱۱ و ۱۲ سند) ──
+    "day_close_hour": 23,           # ساعت پایان زمان عملیاتی روز (به وقت مرجع)
+    "day_close_minute": 59,
+    "auto_close_rule": "be",        # قانون بسته‌شدن خودکار سیگنال‌های بی‌نتیجه در پایان روز: be = قیمت ورود | manual = فقط دستی
+    "archive_days": 14,             # بازه‌ی نمایش آرشیو سیگنال‌ها در ربات
+
+    # ── تسویه و صورت‌حساب (بخش ۱۳ سند) ──
+    "payment_due_hours": 24,        # مهلت پرداخت صورت‌حساب
+    "min_invoice": 0.01,            # کمتر از این مبلغ، صورت‌حساب پرداختی صادر نمی‌شود (صفر = بدون سقف)
+    "restrict_on_overdue": True,    # محدودسازی مشارکت در صورت معوق‌شدن صورت‌حساب
+    "payment_info": "",             # اطلاعات پرداخت — پس از دیپلوی از پنل مدیریت تکمیل می‌شود
+    "support_info": "برای ارتباط با پشتیبانی از همین ربات پیام دهید؛ پاسخ در اسرع وقت داده می‌شود.",
+
+    # ── اعتبارسنجی (بخش ۴ سند) ──
+    "resubmit_deadline_hours": 48,  # مهلت ارسال ویدئوی مجدد
+    "recheck_period_days": 30,      # دوره‌ی بررسی مجدد دوره‌ای موجودی
+    "video_keep_days": 30,          # سیاست نگهداری ویدئوها: روز؛ صفر = نگهداری دائم
+
+    # ── متن قوانین و تعهدات عضویت (بخش ۵ سند) — نسخه‌بندی‌شده ──
+    "terms_version": "1.0",
+    "terms_text": (
+        "تعهدات عضویت GOLD PASS\n"
+        "۱. کاربر معامله‌گر فعال انس جهانی طلا است.\n"
+        "۲. لات ثبت‌شده حجم ثابت و تعهدشده اوست.\n"
+        "۳. با فشردن دکمه دریافت سیگنال ویژه، مشارکت او به‌صورت خودکار ثبت می‌شود.\n"
+        "۴. پس از کلیک، مشارکت مرجع آن سیگنال در دفترکل کاربر ثبت خواهد شد.\n"
+        "۵. نرخ کارمزد براساس گروه موجودی تأییدشده تعیین می‌شود.\n"
+        "۶. مبنای محاسبه و نحوه تعیین نتیجه سیگنال‌ها مشخص و پذیرفته شده است.\n"
+        "۷. کارمزد براساس سود خالص مثبت روزانه محاسبه می‌شود.\n"
+        "۸. در روز بدون سود خالص مثبت، کارمزدی دریافت نمی‌شود.\n"
+        "۹. تسویه طبق چرخه روزانه انجام می‌شود.\n"
+        "۱۰. ادعای عدم امکان اجرای سیگنال باید در مهلت و طبق شرایط استثنا بررسی شود.\n"
+        "۱۱. تخطی از تعهدات می‌تواند منجر به اخطار یا تعلیق عضویت شود."
+    ),
+
+    # ── اعلان سیگنال ──
+    "signal_default_valid_hours": 8,   # مدت اعتبار پیش‌فرض سیگنال
+    "report_days": 7,                   # بازه‌ی گزارش عملکرد در ربات
+}
+
+if not BOT_TOKEN:
+    log.critical("❌ BOT_TOKEN تنظیم نشده!")
+    sys.exit(1)

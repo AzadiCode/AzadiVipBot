@@ -12,11 +12,10 @@ import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-NS = {"__name__": "goldpass", "__file__": os.path.join(HERE, "99-main.py")}
+NS = {"__name__": "gold_pass", "__file__": os.path.join(HERE, "99-main.py")}
 
 
-def load_all(ns=None):
-    ns = NS if ns is None else ns
+def load_all():
     files = sorted(
         f for f in os.listdir(HERE)
         if re.match(r"^\d\d-.+\.py$", f) and not f.startswith("00-")
@@ -25,7 +24,7 @@ def load_all(ns=None):
         path = os.path.join(HERE, fname)
         with open(path, "r", encoding="utf-8") as fh:
             src = fh.read()
-        exec(compile(src, path, "exec"), ns)
+        exec(compile(src, path, "exec"), NS)
     return files
 
 

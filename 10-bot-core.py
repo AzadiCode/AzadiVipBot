@@ -1,299 +1,357 @@
 # -*- coding: utf-8 -*-
 # ═══ 10-bot-core ═══
-# هسته‌ی ربات: نمونه‌ی سراسری، ابزارهای ارسال، /start (با لینک اختصاصی سیگنال)،
-# ثبت‌نام ۳ مرحله‌ای، دریافت ویدئو و مسیریاب دکمه‌ها/پیام‌ها.
+# هسته‌ی ربات: نمونه‌ی ربات، انتقال پیام از ترد Flask به ترد ربات،
+# /start (با لینک اختصاصی سیگنال)، جادوی ثبت‌نام و دریافت ویدئوی حساب.
 
-bot_app = None
+# ══════════════════════════════════════════════════════════════════════
+# GLOBAL BOT INSTANCE (برای استفاده در لایه‌ی سرویس و Flask)
+# ══════════════════════════════════════════════════════════════════════
 bot_instance = None
 bot_loop = None
 bot_ready_event = threading.Event()
-
-BOT_COMMANDS = []   # در 99-main ساخته می‌شود
-
-
-# ══════════════════════════════════════════════════════════════════════
-# ابزارهای ارسال
-# ══════════════════════════════════════════════════════════════════════
-def kb(*rows) -> InlineKeyboardMarkup:
-    """هر ردیف = فهرستی از (متن, callback_data) یا (متن, None, url)."""
-    out = []
-    for row in rows:
-        out.append([InlineKeyboardButton(b[0], callback_data=b[1]) if len(b) == 2
-                    else InlineKeyboardButton(b[0], url=b[2]) for b in row])
-    return InlineKeyboardMarkup(out)
-
-def is_private(update: Update) -> bool:
-    return bool(update.effective_chat and update.effective_chat.type == "private")
-
-async def safe_send(bot: Bot, chat_id, text: str, markup=None):
-    """ارسال امن؛ خطای کاربرِ بلاک‌کرده یا محدودیت نرخ، برنامه را از کار نمی‌اندازد."""
-    for attempt in range(2):
-        try:
-            return await bot.send_message(chat_id, text, parse_mode=ParseMode.HTML, reply_markup=markup,
-                                          disable_web_page_preview=True)
-        except RetryAfter as e:
-            await asyncio.sleep(min(e.retry_after + 1, 30))
-        except (Forbidden, BadRequest) as e:
-            log.warning(f"ارسال به {chat_id} ناموفق: {e}")
-            return None
-        except TelegramError as e:
-            log.error(f"خطای تلگرام برای {chat_id}: {e}")
-            return None
-    return None
-
-async def show(update: Update, text: str, markup=None):
-    """در پاسخ به دکمه، پیام فعلی را ویرایش می‌کند؛ در غیر این صورت پیام جدید می‌فرستد."""
-    q = update.callback_query
-    if q and q.message:
-        try:
-            await q.edit_message_text(text, parse_mode=ParseMode.HTML, reply_markup=markup,
-                                      disable_web_page_preview=True)
-            return
-        except BadRequest as e:
-            if "not modified" in str(e).lower():
-                return
-        except TelegramError:
-            pass
-    chat = update.effective_chat
-    await safe_send(update.get_bot(), chat.id, text, markup)
-
-async def notify_staff(bot: Bot, text: str, markup=None, perm: str = "validate"):
-    for uid in sorted(OWNER_IDS | REVIEWER_IDS):
-        if can(uid, perm):
-            await safe_send(bot, uid, text, markup)
-
-def menu_button():
-    return [(BTN["main"], "m:main")]
+BOT_USERNAME = ""
+BOT_COMMANDS = [
+    ("start", "شروع و ثبت‌نام"),
+    ("menu", "منوی اصلی"),
+    ("account", "حساب من"),
+    ("signals", "سیگنال‌های فعال"),
+    ("archive", "آرشیو سیگنال‌ها"),
+    ("performance", "گزارش عملکرد"),
+    ("invoices", "صورت‌حساب‌ها"),
+    ("support", "پشتیبانی"),
+    ("help", "راهنما"),
+]
 
 
-# ══════════════════════════════════════════════════════════════════════
-# صفحه‌ی اصلی بر اساس وضعیت کاربر
-# ══════════════════════════════════════════════════════════════════════
-def main_menu_kb() -> InlineKeyboardMarkup:
-    return kb(
-        [(BTN["account"], "m:acct"), (BTN["active_signals"], "m:sigs")],
-        [(BTN["archive"], "m:arch"), (BTN["report"], "m:rep")],
-        [(BTN["invoice"], "m:inv"), (BTN["recheck"], "m:req")],
-        [(BTN["report_issue"], "m:exc"), (BTN["support"], "m:sup")],
-    )
+def get_bot(timeout: int = 5):
+    """گرفتن bot instance با صبر کردن تا آماده شود."""
+    if bot_instance and bot_loop:
+        return bot_instance, bot_loop
+    if bot_ready_event.wait(timeout=timeout):
+        return bot_instance, bot_loop
+    return None, None
 
-def reg_start_kb() -> InlineKeyboardMarkup:
-    return kb([(BTN["start_reg"], "reg:start")], [(BTN["rules"], "reg:rules")], [(BTN["decline"], "reg:decline")])
 
-async def send_home(update: Update, u: dict):
-    v, step = u["validation"], u.get("reg_step")
-    if v == "draft":
-        if step and step != "done":
-            await show(update, t("reg_incomplete"), kb([(BTN["resume_reg"], "reg:resume")]))
-        else:
-            await show(update, t("welcome"), reg_start_kb())
-    elif v == "approved":
-        await show(update, t("menu_title", status=VALIDATION_FA[v]), main_menu_kb())
-    elif v == "pending":
-        await show(update, t("status_pending"), kb([(BTN["support"], "m:sup")]))
-    elif v == "resubmit":
-        await show(update, t("revalidation_howto"), kb([(BTN["send_video"], "m:vid")], [(BTN["support"], "m:sup")]))
-    elif v == "rejected":
-        await show(update, t("status_rejected"), kb([(BTN["support"], "m:sup")]))
-    elif v == "suspended":
-        await show(update, t("status_suspended"), kb([(BTN["support"], "m:sup")]))
+def bot_call(coro, timeout: int = 30):
+    """اجرای یک coroutine روی حلقه‌ی ربات از ترد Flask/سرویس.
+    توجه: داخل هندلرهای خود ربات (هم‌راستا با حلقه) نباید صدا زده شود."""
+    b, loop = get_bot()
+    if not b or not loop:
+        raise RuntimeError("bot_not_ready")
+    fut = asyncio.run_coroutine_threadsafe(coro, loop)
+    return fut.result(timeout=timeout)
 
-async def send_reg_prompt(update: Update, u: dict):
-    step, s = u.get("reg_step"), cfg()
-    if step == "balance":
-        await show(update, t("ask_balance"))
-    elif step == "lot":
-        await show(update, t("ask_lot", lot_min=fmt_lot(s["lot_min"]), lot_max=fmt_lot(s["lot_max"]),
-                             lot_step=fmt_lot(s["lot_step"])))
-    elif step == "video":
-        await show(update, t("ask_video"))
-    elif step == "consent":
-        await show(update, t("consent_prompt", balance=fmt_money(u["declared_balance"]), lot=fmt_lot(u["lot"])),
-                   kb([(BTN["rules"], "reg:rules")], [(BTN["accept"], "reg:accept")]))
-    else:
-        await send_home(update, u)
+
+def notify_user(uid: int, text: str, **kw) -> None:
+    """ارسال پیام به کاربر — امن از هر تردی جز ترد ربات."""
+    try:
+        bot_call(bot_instance.send_message(
+            chat_id=uid, text=text[:4000],
+            parse_mode=ParseMode.HTML,
+            disable_web_page_preview=True, **kw))
+    except Forbidden:
+        pass
+    except (BadRequest, RetryAfter, TelegramError) as e:
+        log.warning(f"notify_user({uid}): {e}")
+    except RuntimeError:
+        log.warning(f"notify_user({uid}): bot آماده نیست")
+    except Exception as e:
+        log.warning(f"notify_user({uid}): {e}")
+
+
+async def notify_user_async(uid: int, text: str, **kw) -> None:
+    try:
+        await bot_instance.send_message(
+            chat_id=uid, text=text[:4000],
+            parse_mode=ParseMode.HTML,
+            disable_web_page_preview=True, **kw)
+    except (Forbidden, BadRequest, RetryAfter, TelegramError) as e:
+        log.warning(f"notify_user_async({uid}): {e}")
+
+
+def notify_admins(text: str) -> None:
+    for aid in ADMIN_IDS:
+        notify_user(aid, text)
+
+
+def send_channel_message(text: str, kb=None):
+    """ارسال پیام به GOLD CHANNEL — خروجی: پیام تلگرام."""
+    if not GOLD_CHANNEL_ID:
+        raise RuntimeError("GOLD_CHANNEL_ID تنظیم نشده است")
+    chat_id = GOLD_CHANNEL_ID
+    if not str(chat_id).lstrip("-").isdigit() or str(chat_id).startswith("@"):
+        # فرمت @name برای send_message مجاز است؛ فرمت عددی هم مجاز است.
+        pass
+    return bot_call(bot_instance.send_message(
+        chat_id=chat_id, text=text[:4000],
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb,
+        disable_web_page_preview=True))
+
+
+async def send_channel_message_async(text: str, kb=None):
+    if not GOLD_CHANNEL_ID:
+        raise RuntimeError("GOLD_CHANNEL_ID تنظیم نشده است")
+    return await bot_instance.send_message(
+        chat_id=GOLD_CHANNEL_ID, text=text[:4000],
+        parse_mode=ParseMode.HTML, reply_markup=kb,
+        disable_web_page_preview=True)
 
 
 # ══════════════════════════════════════════════════════════════════════
-# دستورهای عمومی
+# /start — خوشامدگویی + مسیر لینک اختصاصی سیگنال (بخش ۸ سند)
 # ══════════════════════════════════════════════════════════════════════
 async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not is_private(update):
-        return
-    tu = update.effective_user
-    u = ensure_user(tu.id, tu.username or "", tu.full_name or "")
-    set_awaiting(tu.id, None)
-    payload = ctx.args[0] if ctx.args else ""
-    if payload.startswith("sig_"):
-        await handle_signal_click(update, ctx, payload[4:])
-        return
-    await send_home(update, u)
-
-async def cmd_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not is_private(update):
-        return
-    tu = update.effective_user
-    set_awaiting(tu.id, None)
-    await send_home(update, ensure_user(tu.id, tu.username or "", tu.full_name or ""))
-
-async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not is_private(update):
-        return
-    await show(update, t("rules", version=CONSENT_VERSION), kb([(BTN["support"], "m:sup")], menu_button()))
-
-async def cmd_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not is_private(update):
-        return
-    set_awaiting(update.effective_user.id, None)
-    await safe_send(ctx.bot, update.effective_chat.id, t("a_cancelled"))
-
-
-# ══════════════════════════════════════════════════════════════════════
-# ثبت‌نام
-# ══════════════════════════════════════════════════════════════════════
-async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
-    uid = update.effective_user.id
-    u = need_user(uid)
-    if action == "decline":
-        await show(update, t("declined"))
-    elif action == "rules":
-        rows = [[(BTN["start_reg"], "reg:start")]] if u["validation"] == "draft" and not u.get("reg_step") else \
-               [[(BTN["accept"], "reg:accept")]] if u.get("reg_step") == "consent" else []
-        await show(update, t("rules", version=CONSENT_VERSION), kb(*rows, menu_button()) if rows else None)
-    elif action == "start":
-        if u["validation"] != "draft":
-            return await send_home(update, u)
-        reg_begin(uid)
-        await send_reg_prompt(update, get_user(uid))
-    elif action == "resume":
-        await send_reg_prompt(update, u)
-    elif action == "accept":
-        if u.get("reg_step") != "consent":
-            return await send_home(update, u)
-        u = reg_consent(uid)
-        await show(update, t("submitted"))
-        await notify_submission(ctx.bot, u, kind="initial")
-
-async def notify_submission(bot: Bot, u: dict, kind: str):
-    """کارت بررسی همراه ویدئو برای ادمین‌ها/بازبین‌ها."""
-    v = latest_validation(u["uid"], "submitted")
-    grp = fee_group(u["declared_balance"], cfg()) if u.get("declared_balance") else None
-    if kind == "initial":
-        text = t("a_new_submission", name=user_label(u), uid=u["uid"], balance=fmt_money(u["declared_balance"]),
-                 group=GROUP_FA[grp["key"]], pct=fmt_pct(grp["pct"]), lot=fmt_lot(u["lot"]),
-                 consent=u["consent_version"])
-    else:
-        text = t("a_recheck_submission", name=user_label(u), uid=u["uid"],
-                 reason=(storage.validations.get({"uid": u["uid"], "kind": "recheck"},
-                                                 sort=("requested_at", -1)) or {}).get("reason", "—"))
-    markup = review_kb(u["uid"])
-    for sid in sorted(OWNER_IDS | REVIEWER_IDS):
-        if can(sid, "validate"):
-            await send_review_card(bot, sid, text, v, markup)
-
-def review_kb(uid: int) -> InlineKeyboardMarkup:
-    return kb([(BTN["a_approve"], f"adm:ap:{uid}"), (BTN["a_reject"], f"adm:rj:{uid}")],
-              [(BTN["a_recheck"], f"adm:rc:{uid}")])
-
-async def send_review_card(bot: Bot, chat_id: int, text: str, validation: Optional[dict], markup):
-    """ویدئوی حساب + کارت بررسی؛ ویدئو فقط به ادمین/بازبین مجاز فرستاده می‌شود."""
-    fid = (validation or {}).get("file_id")
-    if fid:
-        try:
-            await bot.send_video(chat_id, fid, caption=text, parse_mode=ParseMode.HTML, reply_markup=markup)
+    user = update.effective_user
+    u = storage.ensure_user(user.id, user.username or "",
+                            (user.first_name or "") + ("" if not user.last_name else f" {user.last_name}"))
+    # لینک اختصاصی سیگنال: ?start=sig-<sid>
+    if ctx.args:
+        arg = str(ctx.args[0]).strip()
+        if arg.lower().startswith("sig-"):
+            sid = arg[4:]
+            await handle_signal_access(update, ctx, sid)
             return
-        except BadRequest:                                   # ممکن است ویدئوی دایره‌ای (video note) باشد
-            try:
-                await bot.send_video_note(chat_id, fid)
-                await safe_send(bot, chat_id, text, markup)
-                return
-            except TelegramError as e:
-                log.warning(f"ارسال ویدئو به {chat_id}: {e}")
-        except TelegramError as e:
-            log.warning(f"ارسال ویدئو به {chat_id}: {e}")
-    await safe_send(bot, chat_id, text, markup)
+
+    if u.get("status") == "new":
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton(BTN["start_registration"], callback_data="reg:start")],
+            [InlineKeyboardButton(BTN["not_now"], callback_data="reg:not_now")],
+        ])
+        await update.effective_message.reply_text(
+            TXT["welcome"], parse_mode=ParseMode.HTML, reply_markup=kb)
+        return
+    if u.get("status") == "pending":
+        kb = InlineKeyboardMarkup([
+            [InlineKeyboardButton(BTN["continue_registration"], callback_data="reg:resume")],
+            [InlineKeyboardButton(BTN["read_terms"], callback_data="reg:terms")],
+        ])
+        await update.effective_message.reply_text(
+            TXT["registration_incomplete"], parse_mode=ParseMode.HTML, reply_markup=kb)
+        return
+    if u.get("status") == "suspended":
+        await update.effective_message.reply_text(
+            TXT["suspended_msg"], parse_mode=ParseMode.HTML)
+        return
+    await send_main_menu(update, ctx)
 
 
 # ══════════════════════════════════════════════════════════════════════
-# پیام‌ها و رسانه‌ها
+# جادوی ثبت‌نام — سه گام + پذیرش قوانین (بخش ۳ و ۵ سند)
+# ══════════════════════════════════════════════════════════════════════
+async def reg_begin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, uid: int):
+    res = reg_start(uid)
+    u = res["user"]
+    if res["code"] == "already_active":
+        await send_main_menu(update, ctx)
+        return
+    if res["code"] == "submitted":
+        kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]])
+        await update.effective_message.reply_text(
+            TXT["awaiting_review"], parse_mode=ParseMode.HTML, reply_markup=kb)
+        return
+    if res["code"] == "blocked":
+        await update.effective_message.reply_text(
+            TXT["suspended_msg"], parse_mode=ParseMode.HTML)
+        return
+    await update.effective_message.reply_text(
+        TXT["reg_intro"], parse_mode=ParseMode.HTML)
+    await update.effective_message.reply_text(
+        TXT["ask_balance"], parse_mode=ParseMode.HTML)
+
+
+def _lot_options_text() -> str:
+    return "، ".join(fmt_lot(x) for x in cfg("lot_options", []))
+
+
+async def ask_lot_prompt(update: Update, uid: int):
+    u = storage.get_user(uid)
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]])
+    opts = "، ".join(fmt_lot(x) for x in cfg("lot_options", []))
+    cap = lot_cap_for_balance((u or {}).get("balance"), cfg("lot_caps", []))
+    await update.effective_message.reply_text(
+        TXT["ask_lot"].format(options=opts), parse_mode=ParseMode.HTML, reply_markup=kb)
+
+
+async def ask_video_prompt(update: Update, uid: int):
+    kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]])
+    await update.effective_message.reply_text(
+        TXT["ask_video"], parse_mode=ParseMode.HTML, reply_markup=kb)
+
+
+async def show_terms(update: Update, uid: int):
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton(BTN["accept_terms"], callback_data="reg:accept")],
+        [InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")],
+    ])
+    text = TXT["terms_header"] + fa_digits_lines(cfg("terms_text", ""))
+    await update.effective_message.reply_text(
+        text, parse_mode=ParseMode.HTML, reply_markup=kb)
+
+
+def fa_digits_lines(text: str) -> str:
+    """متن چندخطی با حفظ ساختار — بدون تبدیل ارقام (خطوط قوانین از قبل فارسی‌اند)."""
+    return str(text or "")
+
+
+# ══════════════════════════════════════════════════════════════════════
+# دریافت ویدئو — ویدئوی اولیه ثبت‌نام یا پاسخ به بررسی مجدد (بخش ۴ سند)
+# ══════════════════════════════════════════════════════════════════════
+async def on_video(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    user = update.effective_user
+    u = storage.ensure_user(user.id, user.username or "", user.first_name or "")
+    msg = update.effective_message
+    vid = msg.video or msg.video_note
+    if not vid:
+        await msg.reply_text(TXT["video_invalid"], parse_mode=ParseMode.HTML)
+        return
+    file_id = vid.file_id
+
+    # پاسخ به درخواست بررسی مجدد حساب
+    if (u.get("verification") or {}).get("status") == "resubmit":
+        res = submit_reverify_video(user.id, file_id)
+        if res["code"] in ("ok",):
+            await msg.reply_text(TXT["video_resubmitted_user"], parse_mode=ParseMode.HTML)
+            return
+    # ویدئوی مرحله‌ی ثبت‌نام
+    if u.get("reg_step") == "video" and u.get("status") == "new":
+        reg_set_video(user.id, file_id)
+        await msg.reply_text(TXT["video_received"], parse_mode=ParseMode.HTML)
+        await show_terms(update, user.id)
+        return
+    # ویدئوی مجدد قبل از ارسال برای بررسی (تکمیل ثبت‌نام)
+    if u.get("status") == "new" and u.get("balance") is not None and u.get("lot") is not None:
+        reg_set_video(user.id, file_id)
+        await msg.reply_text(TXT["video_received"], parse_mode=ParseMode.HTML)
+        await show_terms(update, user.id)
+        return
+    await msg.reply_text(TXT["video_invalid"], parse_mode=ParseMode.HTML)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# مسیریاب پیام‌های متنی — گام‌های ثبت‌نام، TXID، شواهد، سایر
 # ══════════════════════════════════════════════════════════════════════
 async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not is_private(update) or not update.message or not update.message.text:
+    user = update.effective_user
+    if not user:
         return
-    tu = update.effective_user
-    u = ensure_user(tu.id, tu.username or "", tu.full_name or "")
-    text = update.message.text.strip()
-    if u.get("awaiting"):
-        return await handle_awaiting(update, ctx, u, text)
-    step = u.get("reg_step") if u["validation"] == "draft" else None
-    if step == "balance":
-        err = reg_balance(tu.id, text)
-        if err:
-            return await safe_send(ctx.bot, tu.id, t(err[0], **err[1]))
-        return await send_reg_prompt(update, get_user(tu.id))
-    if step == "lot":
-        err = reg_lot(tu.id, text)
-        if err:
-            return await safe_send(ctx.bot, tu.id, t(err[0], **err[1]))
-        return await send_reg_prompt(update, get_user(tu.id))
-    if step == "video":
-        return await safe_send(ctx.bot, tu.id, t("err_video_expected"))
-    await send_home(update, u)
+    u = storage.ensure_user(user.id, user.username or "",
+                            (user.first_name or "") + ("" if not user.last_name else f" {user.last_name}"))
+    msg = update.effective_message
+    text = (msg.text or "").strip()
 
-async def on_video(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    if not is_private(update) or not update.message:
+    # گام‌های ثبت‌نام
+    step = u.get("reg_step")
+    if step == "balance" and u.get("status") == "new":
+        res = reg_set_balance(user.id, text)
+        if res["code"] == "ok":
+            await ask_lot_prompt(update, user.id)
+        else:
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]])
+            await msg.reply_text(res["msg"], parse_mode=ParseMode.HTML, reply_markup=kb)
         return
-    tu = update.effective_user
-    u = ensure_user(tu.id, tu.username or "", tu.full_name or "")
-    m = update.message
-    media = m.video or m.video_note
-    if u.get("awaiting") and u["awaiting"].get("type") == "exc_evidence":
-        return await handle_evidence(update, ctx, u, media.file_id, "video")
-    kind = reg_video(tu.id, media.file_id, media.file_unique_id, int(media.duration or 0))
-    u = get_user(tu.id)
-    if kind == "initial":
-        await send_reg_prompt(update, u)
-    elif kind == "recheck":
-        await safe_send(ctx.bot, tu.id, t("revalidation_received"))
-        await notify_submission(ctx.bot, u, kind="recheck")
-    else:
-        await safe_send(ctx.bot, tu.id, t("hint_menu"), main_menu_kb() if u["validation"] == "approved" else None)
+    if step == "lot" and u.get("status") == "new":
+        res = reg_set_lot(user.id, text)
+        if res["code"] == "ok":
+            await ask_video_prompt(update, user.id)
+        else:
+            kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]])
+            await msg.reply_text(res["msg"], parse_mode=ParseMode.HTML, reply_markup=kb)
+        return
 
-async def on_other_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """تصویر/فایل: فقط به‌عنوان مدرک گزارش مشکل پذیرفته می‌شود."""
-    if not is_private(update) or not update.message:
+    # ثبت TXID صورت‌حساب
+    if u.get("txid_step"):
+        iid = u["txid_step"]
+        res = submit_txid(user.id, iid, text)
+        storage.update_user(user.id, {"txid_step": None})
+        if res.get("ok"):
+            await msg.reply_text(TXT["txid_received"], parse_mode=ParseMode.HTML)
+        else:
+            await msg.reply_text(res.get("error", "خطای نامشخص"), parse_mode=ParseMode.HTML)
         return
-    u = ensure_user(update.effective_user.id)
-    m = update.message
-    if u.get("awaiting") and u["awaiting"].get("type") == "exc_evidence":
-        fid = m.photo[-1].file_id if m.photo else (m.document.file_id if m.document else None)
-        if fid:
-            return await handle_evidence(update, ctx, u, fid, "photo" if m.photo else "document")
+
+    # شواهد بیشتر برای درخواست استثنا
+    if u.get("evidence_step"):
+        eid = u["evidence_step"]
+        ex = gold.get_exception(eid)
+        if ex and ex.get("uid") == user.id and ex.get("status") in ("pending", "evidence"):
+            item = {"at": iso(now_ir()), "text": text[:800]}
+            if msg.photo or msg.document or msg.video:
+                item["file_id"] = (msg.photo[-1].file_id if msg.photo else
+                                   (msg.document.file_id if msg.document else msg.video.file_id))
+            gold.append_evidence(eid, item)
+            await msg.reply_text(TXT["review_submitted"].format(eid=eid), parse_mode=ParseMode.HTML)
+            return
+        storage.update_user(user.id, {"evidence_step": None})
+
+    # علت درخواست بررسی (استثنا/بررسی مجدد اطلاعات)
+    if u.get("rev_kind"):
+        kind = u["rev_kind"]
+        ref = u.get("rev_ref") or ""
+        if kind not in ("signal", "info"):
+            storage.update_user(user.id, {"rev_kind": None, "rev_ref": None})
+        elif not text or len(text) < 3:
+            await msg.reply_text(
+                TXT["ask_reason"], parse_mode=ParseMode.HTML,
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]]))
+            return
+        else:
+            res = create_exception_request(user.id, kind, ref, text)
+            storage.update_user(user.id, {
+                "rev_kind": None, "rev_ref": None,
+                "evidence_step": res["exception"]["eid"]})
+            await msg.reply_text(
+                TXT["review_submitted"].format(eid=res["exception"]["eid"]) + "\n\n" +
+                TXT["evidence_hint"].format(eid=res["exception"]["eid"]),
+                parse_mode=ParseMode.HTML,
+                reply_markup=InlineKeyboardMarkup(
+                    [[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]]))
+            return
+
+    # حالت پیش‌فرض — منوی اصلی
+    await send_main_menu(update, ctx)
 
 
 # ══════════════════════════════════════════════════════════════════════
-# مسیریاب دکمه‌ها
+# مسیریاب دکمه‌های شیشه‌ای
 # ══════════════════════════════════════════════════════════════════════
 async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
-    try:
-        await q.answer()
-    except TelegramError:
-        pass
     data = q.data or ""
-    tu = update.effective_user
-    ensure_user(tu.id, tu.username or "", tu.full_name or "")
-    try:
-        if data.startswith("adm:"):
-            await cb_admin(update, ctx, data[4:])
-        elif data.startswith("reg:"):
-            await cb_reg(update, ctx, data[4:])
-        elif data.startswith("sig:"):
-            await handle_signal_click(update, ctx, data[4:])
-        else:
-            await cb_account(update, ctx, data)
-    except GoldError as e:
-        await safe_send(ctx.bot, tu.id, e.text)
-    except Exception:
-        log.exception(f"خطا در callback {data}")
-        await safe_send(ctx.bot, tu.id, t("err_generic"))
+    uid = q.from_user.id
+    u = storage.ensure_user(uid, q.from_user.username or "", q.from_user.first_name or "")
+    await q.answer()
+
+    # ── ثبت‌نام ──
+    if data.startswith("reg:"):
+        if data == "reg:start":
+            await reg_begin(update, ctx, uid)
+        elif data == "reg:not_now":
+            reg_cancel(uid)
+            await q.message.reply_text(TXT["not_now"], parse_mode=ParseMode.HTML)
+        elif data == "reg:resume":
+            if u.get("status") == "new":
+                await reg_begin(update, ctx, uid)
+            elif u.get("status") == "pending":
+                kb = InlineKeyboardMarkup([[InlineKeyboardButton(BTN["back_home"], callback_data="menu:home")]])
+                await q.message.reply_text(
+                    TXT["awaiting_review"], parse_mode=ParseMode.HTML, reply_markup=kb)
+            elif u.get("status") == "suspended":
+                await q.message.reply_text(TXT["suspended_msg"], parse_mode=ParseMode.HTML)
+            else:
+                await reg_begin(update, ctx, uid)
+        elif data == "reg:terms":
+            await show_terms(update, uid)
+        elif data == "reg:accept":
+            res = reg_accept_terms(uid)
+            if res["code"] == "ok":
+                await q.message.reply_text(TXT["awaiting_review"], parse_mode=ParseMode.HTML)
+            elif res["code"] == "already":
+                await q.message.reply_text(TXT["registration_incomplete"], parse_mode=ParseMode.HTML)
+            else:
+                await q.message.reply_text(TXT["registration_incomplete"], parse_mode=ParseMode.HTML)
+        return
+
+    # ── منو و بقیه در 12-bot-menu ──
+    await on_menu_callback(update, ctx)

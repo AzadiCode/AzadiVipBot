@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GOLD PASS — پنل مدیریت</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0e0d11; --surface:#17151c; --surface2:#1e1b24; --line:#2a2633;
+  --gold:#d4af37; --gold-soft:#f0c75e; --gold-dim:rgba(212,175,55,.12);
+  --txt:#e9e6ee; --muted:#9b94a8; --danger:#e05d5d; --ok:#3fb68b; --warn:#e0a94a;
+  --radius:14px;
+}
+*{margin:0;padding:0;box-sizing:border-box;font-family:'Vazirmatn',Tahoma,sans-serif}
+body{background:var(--bg);color:var(--txt);min-height:100vh;font-size:14px}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:#332e3f;border-radius:8px}
+a{color:var(--gold-soft);text-decoration:none}
+h1,h2,h3{font-weight:600}
+.hidden{display:none!important}
+
+/* ─── login ─── */
+#login-wrap{display:flex;align-items:center;justify-content:center;min-height:100vh;padding:20px}
+.login-card{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:40px 36px;width:400px;max-width:100%}
+.brand{display:flex;flex-direction:column;align-items:center;gap:10px;margin-bottom:28px}
+.brand .mark{width:64px;height:64px;border-radius:18px;background:linear-gradient(135deg,#f4d97b,#b8860b);display:flex;align-items:center;justify-content:center;color:#1a1508;font-weight:700;font-size:22px;letter-spacing:1px}
+.brand h1{font-size:22px}
+.brand p{color:var(--muted);font-size:12.5px}
+.field{margin-bottom:14px}
+.field label{display:block;color:var(--muted);font-size:12.5px;margin-bottom:6px}
+input,select,textarea{width:100%;background:var(--surface2);border:1px solid var(--line);border-radius:10px;color:var(--txt);padding:10px 12px;font-size:14px;font-family:inherit;outline:none;transition:border .2s}
+input:focus,select:focus,textarea:focus{border-color:var(--gold)}
+textarea{min-height:90px;resize:vertical}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:linear-gradient(135deg,var(--gold-soft),var(--gold));color:#1a1508;border:none;border-radius:10px;padding:11px 18px;font-size:14px;font-weight:600;font-family:inherit;cursor:pointer;transition:filter .15s;width:auto}
+.btn:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.full{width:100%}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--txt)}
+.btn.ghost:hover{border-color:var(--gold)}
+.btn.sm{padding:6px 12px;font-size:12.5px;border-radius:8px}
+.btn.danger{background:linear-gradient(135deg,#ef8080,#c74e4e);color:#fff}
+.btn.okay{background:linear-gradient(135deg,#57cba2,#2f9a74);color:#08251a}
+.form-err{color:var(--danger);font-size:12.5px;margin-top:10px;min-height:16px}
+
+/* ─── layout ─── */
+#app{display:none;grid-template-columns:230px 1fr;min-height:100vh}
+aside{background:var(--surface);border-left:1px solid var(--line);padding:18px 14px;position:sticky;top:0;height:100vh;overflow-y:auto}
+.side-brand{display:flex;align-items:center;gap:10px;padding:6px 8px 18px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.side-brand .mark{width:40px;height:40px;border-radius:12px;background:linear-gradient(135deg,#f4d97b,#b8860b);display:flex;align-items:center;justify-content:center;color:#1a1508;font-weight:700;font-size:14px}
+.side-brand b{font-size:15px}
+nav .item{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;color:var(--muted);cursor:pointer;margin-bottom:3px;font-size:13.5px;transition:all .15s;border:1px solid transparent}
+nav .item:hover{color:var(--txt);background:var(--surface2)}
+nav .item.active{color:var(--gold-soft);background:var(--gold-dim);border-color:rgba(212,175,55,.25)}
+nav .item .ic{width:20px;text-align:center;opacity:.9}
+.side-foot{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:11.5px;line-height:1.9}
+main{padding:26px 30px;max-width:1250px}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.topbar h2{font-size:19px}
+.topbar .sub{color:var(--muted);font-size:12.5px;margin-top:4px}
+.who{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12.5px}
+.who b{color:var(--txt)}
+.chip{background:var(--gold-dim);color:var(--gold-soft);border:1px solid rgba(212,175,55,.3);border-radius:20px;padding:3px 10px;font-size:11.5px}
+
+/* ─── components ─── */
+.grid{display:grid;gap:14px}
+.stats{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+.stat .lbl{color:var(--muted);font-size:12px;margin-bottom:8px}
+.stat .val{font-size:22px;font-weight:700}
+.stat .val.gold{color:var(--gold-soft)}
+.stat .val.dang{color:var(--danger)}
+.stat .val.okk{color:var(--ok)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:20px;margin-bottom:18px}
+.card h3{font-size:15px;margin-bottom:14px;color:var(--gold-soft)}
+.card .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+table{width:100%;border-collapse:collapse}
+th{color:var(--muted);font-weight:500;font-size:12px;text-align:right;padding:9px 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px;border-bottom:1px solid rgba(42,38,51,.6);font-size:13px;vertical-align:middle}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:rgba(255,255,255,.015)}
+.tag{display:inline-block;border-radius:6px;padding:2px 9px;font-size:11.5px;border:1px solid}
+.tag.gold{color:var(--gold-soft);border-color:rgba(212,175,55,.4);background:var(--gold-dim)}
+.tag.green{color:var(--ok);border-color:rgba(63,182,139,.4);background:rgba(63,182,139,.1)}
+.tag.red{color:var(--danger);border-color:rgba(224,93,93,.4);background:rgba(224,93,93,.1)}
+.tag.gray{color:var(--muted);border-color:var(--line);background:var(--surface2)}
+.tag.warn{color:var(--warn);border-color:rgba(224,169,74,.4);background:rgba(224,169,74,.1)}
+.empty{padding:34px;text-align:center;color:var(--muted)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+.muted{color:var(--muted)}
+.small{font-size:12px}
+.num{font-variant-numeric:tabular-nums}
+.pos{color:var(--ok)}
+.neg{color:var(--danger)}
+
+/* modal */
+#modal-back{position:fixed;inset:0;background:rgba(5,4,8,.72);display:none;align-items:flex-start;justify-content:center;z-index:50;padding:30px 16px;overflow-y:auto}
+#modal-back.open{display:flex}
+.modal{background:var(--surface);border:1px solid var(--line);border-radius:16px;width:560px;max-width:100%;padding:24px;margin:auto}
+.modal.wide{width:820px}
+.modal h3{margin-bottom:16px;font-size:16px;color:var(--gold-soft)}
+.modal .foot{display:flex;gap:10px;justify-content:flex-start;margin-top:20px}
+.modal .foot .spacer{flex:1}
+video{width:100%;border-radius:12px;background:#000;margin-bottom:12px;max-height:420px}
+
+/* toast */
+#toasts{position:fixed;bottom:20px;left:20px;z-index:99;display:flex;flex-direction:column;gap:8px}
+.toast{background:var(--surface2);border:1px solid var(--line);border-right:3px solid var(--gold);border-radius:10px;padding:11px 16px;font-size:13px;min-width:240px;animation:tin .25s ease}
+.toast.err{border-right-color:var(--danger)}
+.toast.okk{border-right-color:var(--ok)}
+@keyframes tin{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+
+.tier-row{display:grid;grid-template-columns:1.4fr .7fr .8fr 34px;gap:8px;margin-bottom:8px;align-items:center}
+.lot-opt{display:inline-block;background:var(--surface2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;margin:0 0 8px 8px;font-size:13px}
+.kv{display:grid;grid-template-columns:150px 1fr;gap:6px 14px;font-size:13px}
+.kv .k{color:var(--muted)}
+.evidence{background:var(--surface2);border-radius:10px;padding:10px 12px;margin-top:8px;font-size:12.5px;line-height:1.9}
+.view{display:none}
+.view.on{display:block}
+@media(max-width:900px){
+  #app{grid-template-columns:1fr}
+  aside{position:static;height:auto}
+  .row2,.row3{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════ ورود ═══════════ -->
+<div id="login-wrap">
+  <div class="login-card">
+    <div class="brand">
+      <div class="mark">GP</div>
+      <h1>GOLD PASS</h1>
+      <p>پنل مدیریت — مخصوص مدیران مجموعه</p>
+    </div>
+    <div class="field">
+      <label>شناسه‌ی تلگرام مدیر</label>
+      <input id="lg-uid" type="text" placeholder="مثلاً 605611554" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>رمز عبور پنل</label>
+      <input id="lg-pass" type="password" placeholder="— — — — —" autocomplete="off">
+    </div>
+    <button class="btn full" id="lg-btn" onclick="doLogin()">ورود به پنل</button>
+    <div class="form-err" id="lg-err"></div>
+  </div>
+</div>
+
+<!-- ═══════════ اپ ═══════════ -->
+<div id="app">
+  <aside>
+    <div class="side-brand"><div class="mark">GP</div><div><b>GOLD PASS</b><div class="small muted">پنل مدیریت</div></div></div>
+    <nav id="nav"></nav>
+    <div class="side-foot">
+      <div id="sf-role">—</div>
+      <div id="sf-name">—</div>
+      <a href="javascript:doLogout()">خروج از پنل</a>
+    </div>
+  </aside>
+  <main>
+    <div class="topbar">
+      <div><h2 id="pg-title">داشبورد</h2><div class="sub" id="pg-sub"></div></div>
+      <div class="who"><span>ورود: <b id="who-name">—</b></span><span class="chip" id="who-role">—</span></div>
+    </div>
+    <div id="views"></div>
+  </main>
+</div>
+
+<div id="modal-back" onclick="if(event.target===this)closeModal()"><div class="modal" id="modal"></div></div>
+<div id="toasts"></div>
+
+<script>
+'use strict';
+/* ══════════ زیرساخت ══════════ */
+const TOKEN_KEY='gp_admin_token';
+let TOKEN=localStorage.getItem(TOKEN_KEY)||'';
+let PERMS=new Set();
+let CACHE={};
+
+async function api(path, opts={}){
+  const o={headers:{'Content-Type':'application/json'},...opts};
+  if(TOKEN) o.headers['Authorization']='Bearer '+TOKEN;
+  if(o.body && typeof o.body==='object'){o.body=JSON.stringify(o.body);}
+  const r=await fetch(path,o);
+  let j=null; try{ j=await r.json(); }catch(e){ j={ok:false,error:'پاسخ نامعتبر'}; }
+  if(!j.ok) throw new Error(j.error||('خطا '+r.status));
+  return j.data;
+}
+function toast(msg,type=''){const t=document.createElement('div');t.className='toast '+type;t.textContent=msg;document.getElementById('toasts').appendChild(t);setTimeout(()=>t.remove(),4200);}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function money(v){const n=Number(v??0);return n.toLocaleString('fa-IR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function num(v){const n=Number(v??0);return n.toLocaleString('fa-IR');}
+function dt(s){if(!s)return '—';try{const d=new Date(s);return d.toLocaleDateString('fa-IR')+' — '+d.toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});}catch(e){return s;}}
+function todayStr(){const d=new Date(Date.now()+ (3.5*3600e3) + new Date().getTimezoneOffset()*60000);return d.toISOString().slice(0,10);}
+function statusTag(s,label){const cls={active:'green',pending:'warn',paid:'green',approved:'green',overdue:'red',rejected:'red',suspended:'red',expired:'gray',closed:'gold',cancelled:'gray',paused:'warn',new:'gray'}[s]||'gray';return `<span class="tag ${cls}">${esc(label||s)}</span>`;}
+
+/* ══════════ ورود ══════════ */
+async function doLogin(){
+  const uid=document.getElementById('lg-uid').value.trim();
+  const pass=document.getElementById('lg-pass').value.trim();
+  const err=document.getElementById('lg-err');err.textContent='';
+  try{
+    const d=await api('/api/admin/login',{method:'POST',body:{uid,password:pass}});
+    TOKEN=d.token;localStorage.setItem(TOKEN_KEY,TOKEN);
+    await bootApp();
+  }catch(e){err.textContent=e.message;}
+}
+async function doLogout(){try{await api('/api/admin/logout',{method:'POST'});}catch(e){} localStorage.removeItem(TOKEN_KEY);location.reload();}
+document.getElementById('lg-pass').addEventListener('keydown',e=>{if(e.key==='Enter')doLogin();});
+
+/* ══════════ مودال ══════════ */
+function openModal(html,wide){const m=document.getElementById('modal');m.className='modal'+(wide?' wide':'');m.innerHTML=html;document.getElementById('modal-back').classList.add('open');}
+function closeModal(){document.getElementById('modal-back').classList.remove('open');}
+function confirmDo(title,msg,fn,cls='danger'){
+  openModal(`<h3>${esc(title)}</h3><p class="muted" style="line-height:2.1">${msg}</p>
+  <div class="foot"><button class="btn ${cls}" id="cf-y">تأیید و انجام</button><span class="spacer"></span><button class="btn ghost" onclick="closeModal()">انصراف</button></div>`);
+  document.getElementById('cf-y').onclick=async()=>{try{await fn();closeModal();}catch(e){toast(e.message,'err');}};
+}
+
+/* ══════════ ناوبری ══════════ */
+const VIEWS=[
+  {id:'dashboard', ic:'▦', title:'داشبورد', sub:'وضعیت کلی مجموعه، اعضا، سیگنال‌ها و تسویه‌ها', perm:'reports', render:renderDashboard},
+  {id:'users', ic:'◉', title:'کاربران', sub:'پروفایل، وضعیت عضویت، موجودی، لات ثابت و گروه کارمزدی', perm:'users', render:renderUsers},
+  {id:'validation', ic:'✓', title:'اعتبارسنجی', sub:'بررسی ویدئوهای حساب، تأیید، رد و درخواست بررسی مجدد', perm:'validation', render:renderValidation},
+  {id:'signals', ic:'◈', title:'سیگنال‌ها', sub:'ساخت، انتشار، اصلاح، توقف و بستن سیگنال‌های ویژه', perm:'signals', render:renderSignals},
+  {id:'daily', ic:'≡', title:'عملکرد روزانه', sub:'نتایج مثبت و منفی، سود خالص و کارمزد هر عضو', perm:'daily', render:renderDaily},
+  {id:'settlements', ic:'◎', title:'تسویه‌ها', sub:'صورت‌حساب‌ها، پرداخت‌ها و بدهی‌های تسویه‌نشده', perm:'settlements', render:renderSettlements},
+  {id:'violations', ic:'⚠', title:'تخلفات و استثناها', sub:'رسیدگی به اعتراض‌ها، استثناها و تعلیق کاربران', perm:'violations', render:renderViolations},
+  {id:'reports', ic:'▤', title:'گزارش‌ها', sub:'عملکرد کلی، کارنامه‌ی سیگنال‌ها و سوابق کاربران', perm:'reports', render:renderReports},
+  {id:'settings', ic:'✱', title:'تنظیمات', sub:'گروه‌های کارمزدی، قواعد لات، مهلت‌ها و متن قوانین', perm:'settings', render:renderSettings},
+  {id:'operators', ic:'⚿', title:'اپراتورها', sub:'سطح‌بندی دسترسی ادمین‌های پنل', perm:'operators', render:renderOperators},
+];
+
+async function bootApp(){
+  const me=await api('/api/admin/me');
+  PERMS=new Set(me.perms);
+  document.getElementById('who-name').textContent=me.name||me.uid;
+  document.getElementById('who-role').textContent=me.role_fa;
+  document.getElementById('sf-role').textContent=me.role_fa;
+  document.getElementById('sf-name').textContent='شناسه: '+me.uid;
+  const nav=document.getElementById('nav');
+  nav.innerHTML=VIEWS.filter(v=>PERMS.has(v.perm)).map(v=>
+    `<div class="item" id="nav-${v.id}" onclick="go('${v.id}')"><span class="ic">${v.ic}</span>${v.title}</div>`).join('');
+  document.getElementById('login-wrap').style.display='none';
+  document.getElementById('app').style.display='grid';
+  go(VIEWS.find(v=>PERMS.has(v.perm)).id);
+}
+function go(id){
+  const v=VIEWS.find(x=>x.id===id);
+  if(!v||!PERMS.has(v.perm)){toast('دسترسی ندارید','err');return;}
+  document.querySelectorAll('nav .item').forEach(e=>e.classList.remove('active'));
+  document.getElementById('nav-'+id)?.classList.add('active');
+  document.getElementById('pg-title').textContent=v.title;
+  document.getElementById('pg-sub').textContent=v.sub;
+  document.getElementById('views').innerHTML='<div class="empty">در حال بارگذاری…</div>';
+  v.render().catch(e=>{document.getElementById('views').innerHTML=`<div class="empty">${esc(e.message)}</div>`;});
+}
+function views(html){document.getElementById('views').innerHTML=html;}
+
+/* ══════════ داشبورد ══════════ */
+async function renderDashboard(){
+  const d=await api('/api/admin/dashboard');
+  const c=d.counts;
+  views(`
+  <div class="grid stats">
+    <div class="stat"><div class="lbl">اعضای فعال</div><div class="val okk">${num(c.users_active)}</div></div>
+    <div class="stat"><div class="lbl">در انتظار تأیید</div><div class="val">${num(c.users_pending)}</div></div>
+    <div class="stat"><div class="lbl">تعلیق‌شده</div><div class="val dang">${num(c.users_suspended)}</div></div>
+    <div class="stat"><div class="lbl">سیگنال فعال</div><div class="val gold">${num(c.signals_active)}</div></div>
+    <div class="stat"><div class="lbl">مشارکت امروز</div><div class="val">${num(c.participations_today)}</div></div>
+    <div class="stat"><div class="lbl">صورت‌حساب باز</div><div class="val">${num(c.invoices_open)}</div></div>
+    <div class="stat"><div class="lbl">صورت‌حساب معوق</div><div class="val dang">${num(c.invoices_overdue)}</div></div>
+    <div class="stat"><div class="lbl">استثنای باز</div><div class="val">${num(c.exceptions_open)}</div></div>
+  </div>
+  <div class="grid stats" style="margin-top:14px">
+    <div class="stat"><div class="lbl">کارمزد ثبت‌شده امروز</div><div class="val gold">${money(d.today.invoice_fee)} دلار</div></div>
+    <div class="stat"><div class="lbl">وضعیت دفتر امروز</div><div class="val">${d.today.closed?'بسته':'باز'}</div></div>
+    <div class="stat"><div class="lbl">در صف اعتبارسنجی مجدد</div><div class="val">${num(c.verifications_open)}</div></div>
+  </div>
+  <div class="card" style="margin-top:18px"><h3>بهترین نتایج امروز</h3>
+    ${d.top_today.length?`<table><thead><tr><th>عضو</th><th>مشارکت</th><th>نتیجه‌ی خالص</th><th>کارمزد</th></tr></thead><tbody>
+    ${d.top_today.map(r=>`<tr><td class="num">${r.uid}</td><td>${num(r.count)}</td><td class="num ${r.net>=0?'pos':'neg'}">${money(r.net)} دلار</td><td class="num">${money(r.fee||0)} دلار</td></tr>`).join('')}
+    </tbody></table>`:'<div class="empty">امروز مشارکتی ثبت نشده است.</div>'}
+  </div>`);
+}
+
+/* ══════════ کاربران ══════════ */
+async function renderUsers(){
+  const st=[['','همه'],['active','فعال'],['pending','در انتظار تأیید'],['suspended','تعلیق‌شده'],['rejected','ردشده'],['new','ثبت‌نام‌نشده']];
+  views(`
+  <div class="card">
+    <div class="tools">
+      <select id="us-st" style="width:auto" onchange="loadUsers()">${st.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('')}</select>
+      <input id="us-q" placeholder="جستجو: نام، یوزرنیم یا شناسه" style="width:260px" onkeydown="if(event.key==='Enter')loadUsers()">
+      <button class="btn sm" onclick="loadUsers()">جستجو</button>
+    </div>
+    <div id="us-list"><div class="empty">در حال بارگذاری…</div></div>
+  </div>`);
+  await loadUsers();
+}
+async function loadUsers(){
+  const st=document.getElementById('us-st').value, q=document.getElementById('us-q').value.trim();
+  const d=await api('/api/admin/users?status='+st+'&q='+encodeURIComponent(q));
+  document.getElementById('us-list').innerHTML=d.users.length?`
+  <table><thead><tr><th>عضو</th><th>وضعیت</th><th>موجودی</th><th>لات ثابت</th><th>گروه کارمزدی</th><th>اعتبارسنجی</th><th></th></tr></thead><tbody>
+  ${d.users.map(u=>`<tr>
+    <td><b>${esc(u.full_name||'—')}</b><div class="small muted">@${esc(u.username||'—')} • ${u.uid}</div></td>
+    <td>${statusTag(u.status,u.status_fa)}</td>
+    <td class="num">${u.balance==null?'—':money(u.balance)+' $'}</td>
+    <td class="num">${u.lot==null?'—':num(u.lot)}</td>
+    <td>${u.fee_pct==null?'—':`<span class="tag gold">${num(u.fee_pct)}٪</span> ${esc(u.fee_label||'')}`}</td>
+    <td>${statusTag(u.verification,u.verification_fa)}</td>
+    <td><button class="btn sm ghost" onclick="userDetail(${u.uid})">جزئیات</button></td>
+  </tr>`).join('')}</tbody></table>`:'<div class="empty">کاربری یافت نشد.</div>';
+}
+async function userDetail(uid){
+  const d=await api('/api/admin/users/'+uid);
+  const u=d.user;
+  const acts=(l,fn,cls='btn sm')=>PERMS.has('validation')?`<button class="${cls} ${fn[1]||''}" onclick="${fn[0]}">${l}</button>`:'';
+  openModal(`
+  <h3>پروفایل عضو — ${esc(u.full_name||uid)}</h3>
+  <div class="kv">
+    <div class="k">شناسه تلگرام</div><div class="num">${u.uid} ${u.username?'(@'+esc(u.username)+')':''}</div>
+    <div class="k">وضعیت عضویت</div><div>${statusTag(u.status,u.status_fa)}</div>
+    <div class="k">موجودی ثبت‌شده</div><div class="num">${u.balance==null?'—':money(u.balance)+' دلار'}</div>
+    <div class="k">لات ثابت</div><div class="num">${u.lot==null?'—':num(u.lot)}</div>
+    <div class="k">گروه کارمزدی</div><div>${u.fee_pct==null?'—':esc(u.fee_label||'')+' — '+num(u.fee_pct)+'٪'}</div>
+    <div class="k">وضعیت اعتبارسنجی</div><div>${statusTag(u.verification,u.verification_fa)}</div>
+    <div class="k">اخطارها / محدودیت</div><div>${num(u.warnings||0)} ${u.restricted?'— <span class="tag red">محدودشده</span>':''}</div>
+    <div class="k">عضویت از</div><div>${dt(u.created_at)}</div>
+    <div class="k">تأیید قوانین</div><div>${u.status==='new'?'—':'ثبت‌شده'}</div>
+  </div>
+  ${u.video_file_id?`<div style="margin-top:14px"><video controls preload="metadata" src="/api/admin/media/${encodeURIComponent(u.video_file_id)}?token=${TOKEN}"></video><div class="small muted">ویدئوی حساب — فقط برای مدیران مجاز</div></div>`:'<div class="empty" style="padding:16px">ویدئویی ثبت نشده است.</div>'}
+  <div class="foot" style="flex-wrap:wrap;gap:8px">
+    ${acts('تأیید عضویت',`userAct(${uid},'approve')`,'btn sm okay')}
+    ${acts('رد عضویت',`userActNote(${uid},'reject','علت رد:')`,'btn sm danger')}
+    ${acts('درخواست ویدئوی مجدد',`userActNote(${uid},'resubmit','علت درخواست:')`,'btn sm')}
+    ${acts('تعلیق',`userActNote(${uid},'suspend','علت تعلیق:')`,'btn sm danger')}
+    ${acts('فعال‌سازی مجدد',`userAct(${uid},'activate')`,'btn sm okay')}
+    ${acts('اخطار',`userActNote(${uid},'warn','متن اخطار:')`,'btn sm')}
+    ${acts(u.restricted?'رفع محدودیت':'محدودسازی مشارکت',`userAct(${uid},'${u.restricted?'unrestrict':'restrict'}')`,'btn sm')}
+    ${acts('ویرایش مشخصات',`userEdit(${uid})`,'btn sm ghost')}
+    <span class="spacer"></span>
+    <button class="btn ghost sm" onclick="closeModal()">بستن</button>
+  </div>
+  <div class="card" style="margin-top:16px;margin-bottom:0"><h3>مشارکت‌های اخیر</h3>
+    ${d.participations.length?`<table><thead><tr><th>سیگنال</th><th>تاریخ</th><th>لات</th><th>کارمزد</th><th>نتیجه</th></tr></thead><tbody>
+    ${d.participations.slice(0,8).map(p=>`<tr><td>${p.sid}</td><td class="small">${p.trade_date}</td><td class="num">${num(p.lot)}</td><td class="num">${num(p.fee_pct)}٪</td><td class="num ${p.result_usd>=0?'pos':'neg'}">${p.result_usd==null?'—':money(p.result_usd)+' $'}</td></tr>`).join('')}
+    </tbody></table>`:'<div class="empty" style="padding:12px">مشارکتی ثبت نشده است.</div>'}
+  </div>`,true);
+}
+async function userAct(uid,action){
+  await api(`/api/admin/users/${uid}/${action}`,{method:'POST',body:{}});
+  toast('انجام شد','okk'); userDetail(uid).catch(()=>{}); loadUsers().catch(()=>{});
+}
+function promptModal(title,label,fn){
+  openModal(`<h3>${esc(title)}</h3><div class="field"><label>${esc(label)}</label><textarea id="pm-note"></textarea></div>
+  <div class="foot"><button class="btn" id="pm-y">ثبت</button><span class="spacer"></span><button class="btn ghost" onclick="closeModal()">انصراف</button></div>`);
+  document.getElementById('pm-y').onclick=async()=>{const v=document.getElementById('pm-note').value.trim();if(!v){toast('این فیلد الزامی است','err');return;}try{await fn(v);closeModal();}catch(e){toast(e.message,'err');}};
+}
+function userActNote(uid,action,label){promptModal(label,label,async v=>{await api(`/api/admin/users/${uid}/${action}`,{method:'POST',body:{note:v}});toast('انجام شد','okk');await userDetail(uid).catch(()=>{});});}
+function userEdit(uid){
+  openModal(`<h3>ویرایش مشخصات عضو ${uid}</h3>
+  <p class="small muted" style="margin-bottom:14px">تغییرات فقط برای مشارکت‌های آینده اعمال می‌شود؛ سوابق قبلی محفوظ می‌مانند.</p>
+  <div class="row3">
+    <div class="field"><label>موجودی (دلار)</label><input id="ue-bal" type="number" step="0.01"></div>
+    <div class="field"><label>لات ثابت</label><input id="ue-lot" type="number" step="0.01"></div>
+    <div class="field"><label>درصد کارمزد</label><input id="ue-pct" type="number" step="0.1"></div>
+  </div>
+  <div class="field"><label>عنوان گروه کارمزدی</label><input id="ue-label"></div>
+  <div class="foot"><button class="btn" id="ue-y">ذخیره</button><span class="spacer"></span><button class="btn ghost" onclick="closeModal()">انصراف</button></div>`);
+  document.getElementById('ue-y').onclick=async()=>{
+    const body={};
+    const bal=document.getElementById('ue-bal').value,lot=document.getElementById('ue-lot').value,
+          pct=document.getElementById('ue-pct').value,lab=document.getElementById('ue-label').value;
+    if(bal!=='')body.balance=bal; if(lot!=='')body.lot=lot; if(pct!=='')body.fee_pct=pct; if(lab)body.fee_label=lab;
+    try{await api(`/api/admin/users/${uid}/update-profile`,{method:'POST',body});toast('ذخیره شد','okk');closeModal();userDetail(uid);}catch(e){toast(e.message,'err');}
+  };
+}
+
+/* ══════════ اعتبارسنجی ══════════ */
+async function renderValidation(){
+  const d=await api('/api/admin/validations?status=pending');
+  views(`<div class="card"><h3>صف بررسی — ثبت‌نام‌ها و ویدئوهای جدید</h3>
+  ${d.users.length?`<table><thead><tr><th>عضو</th><th>وضعیت عضویت</th><th>موجودی</th><th>لات ثابت</th><th>ویدئو</th><th></th></tr></thead><tbody>
+  ${d.users.map(u=>`<tr>
+    <td><b>${esc(u.full_name||'—')}</b><div class="small muted">@${esc(u.username||'—')} • ${u.uid}</div></td>
+    <td>${statusTag(u.status,u.status_fa)}</td>
+    <td class="num">${u.balance==null?'—':money(u.balance)+' $'}</td>
+    <td class="num">${u.lot==null?'—':num(u.lot)}</td>
+    <td>${u.video_file_id?'<span class="tag green">دارد</span>':'<span class="tag gray">ندارد</span>'}</td>
+    <td><button class="btn sm" onclick="userDetail(${u.uid})">بررسی</button></td>
+  </tr>`).join('')}</tbody></table>`:'<div class="empty">در صف بررسی موردی نیست.</div>'}
+  </div>
+  <div class="card"><h3>درخواست‌های بررسی مجدد حساب</h3><div id="rv-list"><div class="empty">در حال بارگذاری…</div></div></div>`);
+  const rv=await api('/api/admin/validations?status=resubmit');
+  document.getElementById('rv-list').innerHTML=rv.users.length?`
+  <table><thead><tr><th>عضو</th><th>وضعیت</th><th>اقدام</th></tr></thead><tbody>
+  ${rv.users.map(u=>`<tr><td><b>${esc(u.full_name||'—')}</b> <span class="small muted">${u.uid}</span></td>
+  <td>${statusTag(u.verification,u.verification_fa)}</td>
+  <td><button class="btn sm" onclick="userDetail(${u.uid})">بررسی</button></td></tr>`).join('')}</tbody></table>`:
+  '<div class="empty">درخواست بررسی مجدد بازی نیست.</div>';
+}
+
+/* ══════════ سیگنال‌ها ══════════ */
+async function renderSignals(){
+  const d=await api('/api/admin/signals');
+  views(`<div class="card">
+    <div class="tools"><button class="btn sm" onclick="signalForm()">+ سیگنال ویژه‌ی جدید</button>
+    <span class="small muted">انتشار اعلان در GOLD CHANNEL به‌صورت خودکار انجام می‌شود.</span></div>
+    ${d.signals.length?`<table><thead><tr><th>شناسه</th><th>جهت</th><th>ورود مرجع</th><th>حد ضرر</th><th>اهداف</th><th>نسخه</th><th>وضعیت</th><th>مشارکت</th><th>اعتبار تا</th><th></th></tr></thead><tbody>
+    ${d.signals.map(s=>`<tr>
+      <td class="num">${s.sid}</td>
+      <td>${s.direction==='buy'?'<span class="tag green">خرید</span>':'<span class="tag red">فروش</span>'}</td>
+      <td class="num">${money(s.entry_ref)}</td><td class="num">${money(s.sl)}</td>
+      <td class="small num">${(s.tps||[]).map(t=>money(t)).join(' / ')}</td>
+      <td class="num">${num(s.version)}</td>
+      <td>${statusTag(s.status,s.status_fa)}${s.exit_ref?`<div class="small muted">خروج: ${money(s.exit_ref)}</div>`:''}</td>
+      <td class="num">${num(s.participations)}</td>
+      <td class="small">${dt(s.valid_until)}</td>
+      <td style="white-space:nowrap">
+        <button class="btn sm ghost" onclick="signalDetail('${s.sid}')">مدیریت</button>
+      </td></tr>`).join('')}</tbody></table>`:'<div class="empty">هنوز سیگنالی ثبت نشده است.</div>'}
+  </div>`);
+}
+function signalForm(){
+  openModal(`<h3>سیگنال ویژه‌ی جدید — XAUUSD</h3>
+  <div class="row2">
+    <div class="field"><label>جهت معامله</label><select id="sg-dir"><option value="buy">خرید (BUY)</option><option value="sell">فروش (SELL)</option></select></div>
+    <div class="field"><label>مدت اعتبار (ساعت)</label><input id="sg-vh" type="number" value="8" min="1"></div>
+  </div>
+  <div class="row3">
+    <div class="field"><label>قیمت ورود مرجع *</label><input id="sg-entry" type="number" step="0.01" placeholder="2650.00"></div>
+    <div class="field"><label>حد ضرر *</label><input id="sg-sl" type="number" step="0.01" placeholder="2640.00"></div>
+    <div class="field"><label>نمایش ورود (اختیاری)</label><input id="sg-ed" placeholder="مثلاً محدوده 2648-2652"></div>
+  </div>
+  <div class="field"><label>اهداف قیمتی (با کاما) *</label><input id="sg-tps" placeholder="2660, 2670, 2680"></div>
+  <div class="field"><label>توضیحات تکمیلی</label><textarea id="sg-notes"></textarea></div>
+  <div class="foot"><button class="btn" id="sg-y">ساخت و انتشار در کانال</button><span class="spacer"></span><button class="btn ghost" onclick="closeModal()">انصراف</button></div>`);
+  document.getElementById('sg-y').onclick=async()=>{
+    const body={direction:document.getElementById('sg-dir').value,
+      entry_ref:document.getElementById('sg-entry').value,sl:document.getElementById('sg-sl').value,
+      entry_display:document.getElementById('sg-ed').value,tps:document.getElementById('sg-tps').value,
+      notes:document.getElementById('sg-notes').value,valid_hours:document.getElementById('sg-vh').value};
+    try{const r=await api('/api/admin/signals',{method:'POST',body});toast('سیگنال ساخته و منتشر شد'+(r.published?'':' (اعلان کانال ناموفق!)'),'okk');closeModal();go('signals');}catch(e){toast(e.message,'err');}
+  };
+}
+async function signalDetail(sid){
+  const d=await api('/api/admin/signals/'+encodeURIComponent(sid));
+  const s=d.signal;
+  const canSig=PERMS.has('signals');
+  const modes=['tp1','tp2','tp3','sl','be','manual'];
+  openModal(`
+  <h3>سیگنال ${s.sid} — نسخه ${num(s.version)}</h3>
+  <div class="kv">
+    <div class="k">جهت</div><div>${s.direction==='buy'?'خرید':'فروش'}</div>
+    <div class="k">ورود مرجع</div><div class="num">${money(s.entry_ref)} ${s.entry_display?`(${esc(s.entry_display)})`:''}</div>
+    <div class="k">حد ضرر</div><div class="num">${money(s.sl)}</div>
+    <div class="k">اهداف</div><div class="num">${(s.tps||[]).map(t=>money(t)).join(' / ')||'—'}</div>
+    <div class="k">وضعیت</div><div>${statusTag(s.status,s.status_fa)}</div>
+    <div class="k">اعتبار تا</div><div>${dt(s.valid_until)}</div>
+    <div class="k">خروج مرجع</div><div class="num">${s.exit_ref==null?'—':money(s.exit_ref)} ${s.result_mode?`(${esc(s.result_mode)})`:''}</div>
+    ${s.notes?`<div class="k">توضیحات</div><div>${esc(s.notes)}</div>`:''}
+  </div>
+  <div class="foot" style="flex-wrap:wrap;gap:8px">
+    ${canSig&&s.status==='active'?`<button class="btn sm" onclick="signalCorrect('${s.sid}')">اصلاح (نسخه جدید)</button>`:''}
+    ${canSig&&!s.result_mode&&s.status!=='cancelled'?`<button class="btn sm okay" onclick="signalClose('${s.sid}')">ثبت نتیجه و بستن</button>`:''}
+    ${canSig&&s.status==='active'?`<button class="btn sm ghost" onclick="signalToggle('${s.sid}','pause')">توقف</button>`:''}
+    ${canSig&&s.status==='paused'?`<button class="btn sm okay" onclick="signalToggle('${s.sid}','resume')">ادامه</button>`:''}
+    ${canSig&&!s.result_mode&&s.status!=='cancelled'?`<button class="btn sm danger" onclick="signalCancel('${s.sid}')">لغو</button>`:''}
+    <span class="spacer"></span><button class="btn ghost sm" onclick="closeModal()">بستن</button>
+  </div>
+  <div class="card" style="margin-top:16px"><h3>مشارکت‌کنندگان (${num(d.participations.length)})</h3>
+    ${d.participations.length?`<table><thead><tr><th>عضو</th><th>زمان کلیک</th><th>لات</th><th>کارمزد</th><th>نسخه</th><th>نتیجه</th></tr></thead><tbody>
+    ${d.participations.map(p=>`<tr><td><b>${esc(p.name)}</b> <span class="small muted">${p.uid}</span></td>
+    <td class="small">${dt(p.clicked_at)}</td><td class="num">${num(p.lot)}</td><td class="num">${num(p.fee_pct)}٪</td><td class="num">${num(p.version)}</td>
+    <td class="num ${p.result_usd>=0?'pos':'neg'}">${p.result_usd==null?'در انتظار':money(p.result_usd)+' $'}</td></tr>`).join('')}
+    </tbody></table>`:'<div class="empty">مشارکتی ثبت نشده است.</div>'}
+  </div>`,true);
+}
+function signalCorrect(sid){
+  openModal(`<h3>اصلاح سیگنال ${sid}</h3>
+  <p class="small muted" style="margin-bottom:14px">اصلاح به‌صورت نسخه‌ی جدید ثبت می‌شود و به اعضای مشارکت‌کننده اطلاع داده می‌شود.</p>
+  <div class="row3">
+    <div class="field"><label>ورود مرجع جدید</label><input id="cr-entry" type="number" step="0.01"></div>
+    <div class="field"><label>حد ضرر جدید</label><input id="cr-sl" type="number" step="0.01"></div>
+    <div class="field"><label>اهداف جدید</label><input id="cr-tps" placeholder="2660, 2670"></div>
+  </div>
+  <div class="field"><label>توضیح اصلاح</label><input id="cr-note" placeholder="مثلاً اصلاح حد ضرل طبق حرکت بازار"></div>
+  <div class="foot"><button class="btn" id="cr-y">ثبت نسخه‌ی جدید</button><span class="spacer"></span><button class="btn ghost" onclick="closeModal()">انصراف</button></div>`);
+  document.getElementById('cr-y').onclick=async()=>{
+    const body={};const e=document.getElementById('cr-entry').value,sl=document.getElementById('cr-sl').value,
+      tps=document.getElementById('cr-tps').value,note=document.getElementById('cr-note').value;
+    if(e!=='')body.entry_ref=e; if(sl!=='')body.sl=sl; if(tps!=='')body.tps=tps; if(note)body.change_note=note;
+    try{await api(`/api/admin/signals/${sid}/correct`,{method:'POST',body});toast('اصلاح ثبت و اطلاع‌رسانی شد','okk');closeModal();signalDetail(sid);}catch(e2){toast(e2.message,'err');}
+  };
+}
+function signalClose(sid){
+  openModal(`<h3>ثبت نتیجه‌ی نهایی ${sid}</h3>
+  <div class="row2">
+    <div class="field"><label>نتیجه</label><select id="cl-mode">
+      <option value="tp1">هدف ۱ (TP1)</option><option value="tp2">هدف ۲ (TP2)</option><option value="tp3">هدف ۳ (TP3)</option>
+      <option value="sl">حد ضرر (SL)</option><option value="be">قیمت ورود (BE)</option><option value="manual">قیمت دستی</option>
+    </select></div>
+    <div class="field"><label>قیمت خروج (فقط برای قیمت دستی)</label><input id="cl-price" type="number" step="0.01"></div>
+  </div>
+  <p class="small muted">نتیجه‌ی همه‌ی مشارکت‌های این سیگنال به‌صورت خودکار محاسبه و به اعضا اعلام می‌شود.</p>
+  <div class="foot"><button class="btn okay" id="cl-y">بستن سیگنال</button><span class="spacer"></span><button class="btn ghost" onclick="closeModal()">انصراف</button></div>`);
+  document.getElementById('cl-y').onclick=async()=>{
+    try{await api(`/api/admin/signals/${sid}/close`,{method:'POST',body:{mode:document.getElementById('cl-mode').value,price:document.getElementById('cl-price').value}});
+    toast('سیگنال بسته و نتایج ثبت شد','okk');closeModal();go('signals');}catch(e){toast(e.message,'err');}
+  };
+}
+async function signalToggle(sid,act){
+  try{await api(`/api/admin/signals/${sid}/${act}`,{method:'POST',body:{}});toast('انجام شد','okk');closeModal();go('signals');}catch(e){toast(e.message,'err');}
+}
+function signalCancel(sid){
+  confirmDo('لغو سیگنال '+sid,'مشارکت‌های ثبت‌شده بدون نتیجه (صفر) می‌مانند و به اعضا اطلاع داده می‌شود. ادامه می‌دهید؟',async()=>{
+    await api(`/api/admin/signals/${sid}/cancel`,{method:'POST',body:{}});toast('سیگنال لغو شد','okk');go('signals');});
+}
+
+/* ══════════ عملکرد روزانه ══════════ */
+async function renderDaily(){
+  const date=todayStr();
+  views(`
+  <div class="card">
+    <div class="tools">
+      <input type="date" id="dl-date" value="${date}" style="width:auto" onchange="loadDaily()">
+      <button class="btn sm" onclick="loadDaily()">نمایش</button>
+      ${PERMS.has('daily')?'<span style="flex:1"></span><button class="btn sm okay" id="dl-close" onclick="closeDay()">بستن دفتر روز</button>':''}
+    </div>
+    <div id="dl-body"><div class="empty">در حال بارگذاری…</div></div>
+  </div>`);
+  await loadDaily();
+}
+async function loadDaily(){
+  const d=await api('/api/admin/daily?date='+document.getElementById('dl-date').value);
+  const b=document.getElementById('dl-body');
+  const t=(d.book&&d.book.totals)||{};
+  b.innerHTML=`
+  ${d.closed?`<p class="small" style="margin-bottom:12px"><span class="tag gold">دفتر این روز بسته شده است</span> <span class="muted">— ${dt(d.book.closed_at)} (${d.book.closed_by==='admin'?'بستن دستی':'خودکار'})</span></p>`:'<p class="small" style="margin-bottom:12px"><span class="tag warn">دفتر این روز باز است</span> <span class="muted">— پس از ثبت نتیجه‌ی همه‌ی سیگنال‌ها، روز را ببندید.</span></p>'}
+  <div class="grid stats" style="margin-bottom:16px">
+    <div class="stat"><div class="lbl">مشارکت‌ها</div><div class="val">${num(t.participations||d.rows.reduce((a,r)=>a+r.count,0))}</div></div>
+    <div class="stat"><div class="lbl">اعضای مشارکت‌کننده</div><div class="val">${num(t.users||d.rows.length)}</div></div>
+    <div class="stat"><div class="lbl">مجموع نتایج مثبت</div><div class="val okk">${money(t.gross_pos??d.rows.reduce((a,r)=>a+r.gross_pos,0))} $</div></div>
+    <div class="stat"><div class="lbl">مجموع نتایج منفی</div><div class="val dang">${money(t.gross_neg??d.rows.reduce((a,r)=>a+r.gross_neg,0))} $</div></div>
+    <div class="stat"><div class="lbl">کارمزد مجموعه</div><div class="val gold">${money(t.fee??d.rows.reduce((a,r)=>a+((r.invoice&&r.invoice.fee)||0),0))} $</div></div>
+  </div>
+  ${d.rows.length?`<table><thead><tr><th>عضو</th><th>مشارکت</th><th>مثبت</th><th>منفی</th><th>خالص روز</th><th>نرخ</th><th>کارمزد</th><th>صورت‌حساب</th></tr></thead><tbody>
+  ${d.rows.map(r=>`<tr>
+    <td><b>${esc(r.name)}</b> <span class="small muted">${r.uid}</span></td>
+    <td class="num">${num(r.count)}</td>
+    <td class="num pos">${money(r.gross_pos)} $</td>
+    <td class="num neg">${money(r.gross_neg)} $</td>
+    <td class="num ${r.net>=0?'pos':'neg'}"><b>${money(r.net)} $</b></td>
+    <td class="num">${r.fee_pct==null?'—':num(r.fee_pct)+'٪'}</td>
+    <td class="num">${money((r.invoice&&r.invoice.fee)||0)} $</td>
+    <td>${r.invoice?statusTag(r.invoice.status,r.invoice.status_fa):'<span class="tag gray">—</span>'}</td>
+  </tr>`).join('')}</tbody></table>`:'<div class="empty">در این روز مشارکتی ثبت نشده است.</div>'}`;
+}
+function closeDay(){
+  const date=document.getElementById('dl-date').value;
+  confirmDo('بستن دفتر روز','سیگنال‌های بی‌نتیجه طبق قانون پایان روز بسته می‌شوند، نتیجه‌ی خالص هر عضو محاسبه و صورت‌حساب‌ها صادر می‌شوند. این عمل قابل بازگشت نیست. ادامه می‌دهید؟',async()=>{
+    await api('/api/admin/daily/close',{method:'POST',body:{date}});toast('دفتر روز بسته شد','okk');loadDaily();},'okay');
+}
+
+/* ══════════ تسویه‌ها ══════════ */
+async function renderSettlements(){
+  const st=[['','همه'],['pending','در انتظار پرداخت'],['overdue','از مهلت گذشته'],['paid','تسویه‌شده'],['suspended','تعلیق‌شده']];
+  views(`<div class="card">
+    <div class="tools"><select id="in-st" style="width:auto" onchange="loadInvoices()">${st.map(s=>`<option value="${s[0]}">${s[1]}</option>`).join('')}</select></div>
+    <div id="in-list"><div class="empty">در حال بارگذاری…</div></div>
+  </div>`);
+  await loadInvoices();
+}
+async function loadInvoices(){
+  const d=await api('/api/admin/invoices?status='+document.getElementById('in-st').value);
+  document.getElementById('in-list').innerHTML=d.invoices.length?`
+  <table><thead><tr><th>صورت‌حساب</th><th>عضو</th><th>تاریخ</th><th>خالص</th><th>نرخ</th><th>مبلغ قابل پرداخت</th><th>TXID</th><th>وضعیت</th><th>مهلت</th><th></th></tr></thead><tbody>
+  ${d.invoices.map(i=>`<tr>
+    <td class="num">${i.iid}</td>
+    <td class="num">${i.uid}</td>
+    <td class="small">${i.trade_date}</td>
+    <td class="num ${i.net>=0?'pos':'neg'}">${money(i.net)} $</td>
+    <td class="num">${num(i.fee_pct)}٪</td>
+    <td class="num"><b>${money(i.fee)} $</b></td>
+    <td class="small">${i.txid?`<code>${esc(i.txid)}</code>`:'—'}</td>
+    <td>${statusTag(i.status,i.status_fa)}</td>
+    <td class="small">${dt(i.due_at)}</td>
+    <td style="white-space:nowrap">
+      ${i.status!=='paid'?`<button class="btn sm okay" onclick="invPaid('${i.iid}')">ثبت تسویه</button>`:''}
+      ${i.status!=='suspended'?`<button class="btn sm ghost" onclick="invStatus('${i.iid}','suspended')">تعلیق</button>`:''}
+    </td></tr>`).join('')}</tbody></table>`:'<div class="empty">صورت‌حسابی یافت نشد.</div>';
+}
+async function invPaid(iid){confirmDo('تأیید تسویه','وضعیت صورت‌حساب '+iid+' به «تسویه‌شده» تغییر می‌کند و به عضو اطلاع داده می‌شود.',async()=>{await api(`/api/admin/invoices/${iid}/mark-paid`,{method:'POST',body:{}});toast('تسویه ثبت شد','okk');loadInvoices();},'okay');}
+async function invStatus(iid,st){await api(`/api/admin/invoices/${iid}/status`,{method:'POST',body:{status:st}});toast('وضعیت تغییر کرد','okk');loadInvoices();}
+
+/* ══════════ تخلفات ══════════ */
+async function renderViolations(){
+  const d=await api('/api/admin/exceptions');
+  views(`<div class="card"><h3>درخواست‌های استثنا و بررسی</h3>
+  ${d.exceptions.length?d.exceptions.map(e=>`
+  <div class="card" style="margin-bottom:12px;border-color:var(--line)">
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+      <b>${e.eid}</b>
+      <span class="small muted">${e.kind==='signal'?'استثنای مشارکت':'بررسی مجدد اطلاعات'} ${e.ref?`(${e.ref})`:''}</span>
+      <span class="small">عضو: <b>${esc(e.name)}</b> ${e.uid}</span>
+      ${statusTag(e.status,e.status_fa)}
+      <span class="small muted">${dt(e.created_at)}</span>
+    </div>
+    <div class="small" style="line-height:2">علت: ${esc(e.reason||'—')}</div>
+    ${(e.evidence||[]).length?`<div class="evidence"><b>شواهد ارسالی:</b><br>${e.evidence.map(x=>`• ${dt(x.at)} — ${esc(x.text||'')}${x.file_id?` <a href="/api/admin/media/${encodeURIComponent(x.file_id)}?token=${TOKEN}" target="_blank">مشاهده فایل</a>`:''}`).join('<br>')}</div>`:''}
+    ${e.decision_note?`<div class="small muted" style="margin-top:8px">تصمیم قبلی: ${esc(e.decision_note)}</div>`:''}
+    ${['pending','evidence'].includes(e.status)&&PERMS.has('violations')?`
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn sm okay" onclick="excDecide('${e.eid}','approve')">تأیید درخواست</button>
+      <button class="btn sm danger" onclick="excDecide('${e.eid}','reject')">رد درخواست</button>
+      <button class="btn sm" onclick="excDecide('${e.eid}','evidence')">درخواست مدرک جدید</button>
+      <button class="btn sm ghost" onclick="excDecide('${e.eid}','warn')">اخطار</button>
+      <button class="btn sm ghost" onclick="excDecide('${e.eid}','restrict')">محدودسازی</button>
+      <button class="btn sm danger" onclick="excDecide('${e.eid}','suspend')">تعلیق عضویت</button>
+    </div>`:''}
+  </div>`).join(''):'<div class="empty">درخواستی ثبت نشده است.</div>'}
+  </div>`);
+}
+function excDecide(eid,decision){
+  const needNote=['evidence','warn','restrict','suspend','reject'].includes(decision);
+  const titles={approve:'تأیید درخواست',reject:'رد درخواست',evidence:'درخواست مدرک جدید',warn:'ثبت اخطار',restrict:'محدودسازی مشارکت',suspend:'تعلیق عضویت'};
+  const run=async note=>{await api(`/api/admin/exceptions/${eid}/decide`,{method:'POST',body:{decision,note}});toast('تصمیم ثبت شد','okk');go('violations');};
+  if(needNote)promptModal(titles[decision],'توضیح تصمیم (برای اطلاع‌رسانی به عضو):',run);
+  else confirmDo(titles[decision],'آیا از این تصمیم برای درخواست <b>'+eid+'</b> مطمئن هستید؟',()=>run(''),'okay');
+}
+
+/* ══════════ گزارش‌ها ══════════ */
+async function renderReports(){
+  const [ov,sg,au]=await Promise.all([
+    api('/api/admin/reports/overview?days=14'),
+    api('/api/admin/reports/signals'),
+    PERMS.has('audit')?api('/api/admin/audit?limit=60').catch(()=>({audit:[]})):{audit:[]}
+  ]);
+  views(`
+  <div class="card"><h3>عملکرد کلی — ۱۴ روز اخیر</h3>
+    <table><thead><tr><th>تاریخ</th><th>مشارکت‌ها</th><th>خالص مجموع</th><th>کارمزد صادرشده</th><th>وضعیت دفتر</th></tr></thead><tbody>
+    ${ov.days.map(r=>`<tr>
+      <td>${r.date}</td>
+      <td class="num">${num((r.totals.participations)||0)}</td>
+      <td class="num ${((r.totals.net)||0)>=0?'pos':'neg'}">${money(r.totals.net||0)} $</td>
+      <td class="num gold">${money(r.fee_sum)} $ <span class="muted small">(${num(r.paid_count)}/${num(r.invoice_count)} تسویه‌شده)</span></td>
+      <td>${r.closed?'<span class="tag gold">بسته</span>':'<span class="tag gray">باز</span>'}</td>
+    </tr>`).join('')}
+    </tbody></table>
+  </div>
+  <div class="card"><h3>کارنامه‌ی سیگنال‌ها</h3>
+    ${sg.signals.length?`<table><thead><tr><th>سیگنال</th><th>تاریخ</th><th>جهت</th><th>ورود</th><th>خروج</th><th>مشارکت</th><th>میانگین نتیجه</th><th>جمع نتیجه</th></tr></thead><tbody>
+    ${sg.signals.map(s=>`<tr>
+      <td>${s.sid}</td><td class="small">${s.trade_date}</td><td>${s.direction==='buy'?'خرید':'فروش'}</td>
+      <td class="num">${money(s.entry_ref)}</td><td class="num">${s.exit_ref==null?'—':money(s.exit_ref)}</td>
+      <td class="num">${num(s.participations)}</td>
+      <td class="num ${(s.avg_result||0)>=0?'pos':'neg'}">${s.avg_result==null?'—':money(s.avg_result)+' $'}</td>
+      <td class="num ${(s.total_result||0)>=0?'pos':'neg'}">${s.total_result==null?'—':money(s.total_result)+' $'}</td>
+    </tr>`).join('')}</tbody></table>`:'<div class="empty">سیگنالی برای گزارش وجود ندارد.</div>'}
+  </div>
+  ${PERMS.has('audit')?`<div class="card"><h3>آخرین عملیات (سوابق تغییرات)</h3>
+    ${au.audit.length?`<table><thead><tr><th>زمان</th><th>عملیات</th><th>موضوع</th><th>شناسه</th><th>عامل</th></tr></thead><tbody>
+    ${au.audit.map(a=>`<tr><td class="small">${dt(a.at)}</td><td>${esc(a.action)}</td><td>${esc(a.entity)}</td>
+    <td class="small num">${esc(a.entity_id)}</td><td class="small muted">${a.actor==='system'?'سیستم':'ادمین '+(a.admin_id||'—')}</td></tr>`).join('')}
+    </tbody></table>`:'<div class="empty">عملیاتی ثبت نشده است.</div>'}
+  </div>`:''}`);
+}
+
+/* ══════════ تنظیمات ══════════ */
+async function renderSettings(){
+  const d=await api('/api/admin/settings');
+  const s=d.settings;
+  CACHE.settings=s;
+  views(`
+  <div class="card"><h3>گروه‌های کارمزدی (بر اساس موجودی تأییدشده)</h3>
+    <div class="tier-row small muted"><span>عنوان گروه</span><span>از (دلار)</span><span>سهم کارمزد (٪)</span><span></span></div>
+    <div id="tiers"></div>
+    <button class="btn sm ghost" onclick="addTier()">+ گروه جدید</button>
+    <p class="small muted" style="margin-top:10px">تغییر نرخ فقط برای مشارکت‌های آینده معتبر است.</p>
+  </div>
+  <div class="card"><h3>قواعد لات ثابت</h3>
+    <div class="row2">
+      <div class="field"><label>گزینه‌های لات (با کاما)</label><input id="st-lots" value="${(s.lot_options||[]).join(', ')}"></div>
+      <div class="row2">
+        <div class="field"><label>حداقل لات</label><input id="st-lmin" type="number" step="0.01" value="${s.lot_min}"></div>
+        <div class="field"><label>حداکثر لات</label><input id="st-lmax" type="number" step="0.01" value="${s.lot_max}"></div>
+      </div>
+    </div>
+    <label class="small muted">سقف لات بر اساس موجودی (مدیریت سرمایه):</label>
+    <div id="caps"></div>
+    <button class="btn sm ghost" onclick="addCap()">+ سطر جدید</button>
+  </div>
+  <div class="card"><h3>چرخه‌ی روزانه و محاسبات</h3>
+    <div class="row3">
+      <div class="field"><label>ساعت بستن روز</label><input id="st-h" type="number" min="0" max="23" value="${s.day_close_hour}"></div>
+      <div class="field"><label>دقیقه</label><input id="st-m" type="number" min="0" max="59" value="${s.day_close_minute}"></div>
+      <div class="field"><label>قانون بسته‌شدن خودکار سیگنال بی‌نتیجه</label>
+        <select id="st-rule"><option value="be" ${s.auto_close_rule==='be'?'selected':''}>بستن با قیمت ورود</option><option value="manual" ${s.auto_close_rule==='manual'?'selected':''}>فقط ثبت دستی</option></select></div>
+    </div>
+    <div class="row3">
+      <div class="field"><label>اندازه‌ی قرارداد هر لات (اونس)</label><input id="st-cs" type="number" step="1" value="${(s.contract_size||{}).XAUUSD||100}"></div>
+      <div class="field"><label>هزینه‌های مرجع هر لات (دلار)</label><input id="st-cost" type="number" step="0.01" value="${s.costs_per_lot}"></div>
+      <div class="field"><label>بازه‌ی آرشیو (روز)</label><input id="st-arch" type="number" value="${s.archive_days}"></div>
+    </div>
+  </div>
+  <div class="card"><h3>تسویه و مهلت‌ها</h3>
+    <div class="row3">
+      <div class="field"><label>مهلت پرداخت صورت‌حساب (ساعت)</label><input id="st-due" type="number" value="${s.payment_due_hours}"></div>
+      <div class="field"><label>مهلت ارسال ویدئوی مجدد (ساعت)</label><input id="st-rv" type="number" value="${s.resubmit_deadline_hours}"></div>
+      <div class="field"><label>دوره‌ی بررسی مجدد موجودی (روز)</label><input id="st-rc" type="number" value="${s.recheck_period_days}"></div>
+    </div>
+    <div class="row3">
+      <div class="field"><label>نگهداری ویدئوها (روز / صفر = دائم)</label><input id="st-vk" type="number" value="${s.video_keep_days}"></div>
+      <div class="field"><label>حداقل مبلغ صورت‌حساب (دلار)</label><input id="st-mi" type="number" step="0.01" value="${s.min_invoice}"></div>
+      <div class="field"><label>محدودسازی در صورت معوق‌شدن</label><select id="st-ro"><option value="true" ${s.restrict_on_overdue?'selected':''}>فعال</option><option value="false" ${!s.restrict_on_overdue?'selected':''}>غیرفعال</option></select></div>
+    </div>
+    <div class="field"><label>اطلاعات پرداخت (به اعضای بدهکار نمایش داده می‌شود)</label><textarea id="st-pay">${esc(s.payment_info||'')}</textarea></div>
+    <div class="field"><label>متن پشتیبانی</label><textarea id="st-sup">${esc(s.support_info||'')}</textarea></div>
+  </div>
+  <div class="card"><h3>قوانین و تعهدات عضویت</h3>
+    <div class="row2">
+      <div class="field"><label>نسخه</label><input id="st-tv" value="${esc(s.terms_version||'')}"></div>
+      <div class="field"><label>ساعت اعتبار پیش‌فرض سیگنال</label><input id="st-svh" type="number" value="${s.signal_default_valid_hours}"></div>
+    </div>
+    <div class="field"><label>متن قوانین (با هر تغییر، نسخه را بالا ببرید)</label><textarea id="st-tt" style="min-height:170px">${esc(s.terms_text||'')}</textarea></div>
+  </div>
+  <button class="btn" onclick="saveSettings()">ذخیره‌ی همه‌ی تنظیمات</button>`);
+
+  const tiersEl=document.getElementById('tiers');
+  function tierRow(t={}){
+    const div=document.createElement('div');div.className='tier-row';
+    div.innerHTML=`<input placeholder="عنوان" value="${esc(t.label||'')}" data-f="label">
+      <input type="number" step="0.01" placeholder="از" value="${t.min??''}" data-f="min">
+      <input type="number" step="0.1" placeholder="درصد" value="${t.pct??''}" data-f="pct">
+      <button class="btn sm danger" onclick="this.parentNode.remove()">×</button>`;
+    div.dataset.max=t.max===null||t.max===undefined?'':t.max;
+    tiersEl.appendChild(div);
+  }
+  (s.fee_tiers||[]).forEach(tierRow);
+  window.addTier=()=>tierRow({max:null});
+
+  const capsEl=document.getElementById('caps');
+  function capRow(c={}){
+    const div=document.createElement('div');div.className='tier-row';
+    div.innerHTML=`<input type="number" step="0.01" placeholder="از موجودی" value="${c.min??''}" data-f="min">
+      <input type="number" step="0.01" placeholder="تا موجودی (خالی=بی‌نهایت)" value="${c.max??''}" data-f="max">
+      <input type="number" step="0.01" placeholder="حداکثر لات" value="${c.max_lot??''}" data-f="max_lot">
+      <button class="btn sm danger" onclick="this.parentNode.remove()">×</button>`;
+    capsEl.appendChild(div);
+  }
+  (s.lot_caps||[]).forEach(capRow);
+  window.addCap=()=>capRow();
+
+  window.saveSettings=async()=>{
+    const body={
+      fee_tiers:[...tiersEl.querySelectorAll('.tier-row')].map(r=>({
+        label:r.querySelector('[data-f=label]').value,
+        min:parseFloat(r.querySelector('[data-f=min]').value)||0,
+        max:r.dataset.max!==''&&r.dataset.max!==undefined&&r.dataset.max!==null?parseFloat(r.dataset.max):null,
+        pct:parseFloat(r.querySelector('[data-f=pct]').value)||0 })),
+      lot_caps:[...capsEl.querySelectorAll('.tier-row')].map(r=>({
+        min:parseFloat(r.querySelector('[data-f=min]').value)||0,
+        max:r.querySelector('[data-f=max]').value===''?null:parseFloat(r.querySelector('[data-f=max]').value),
+        max_lot:parseFloat(r.querySelector('[data-f=max_lot]').value)||0 })),
+      lot_options:document.getElementById('st-lots').value.split(/[،,]+/).map(x=>parseFloat(x.trim())).filter(x=>!isNaN(x)),
+      lot_min:document.getElementById('st-lmin').value, lot_max:document.getElementById('st-lmax').value,
+      day_close_hour:document.getElementById('st-h').value, day_close_minute:document.getElementById('st-m').value,
+      auto_close_rule:document.getElementById('st-rule').value,
+      contract_size:{XAUUSD:parseFloat(document.getElementById('st-cs').value)||100, default:100},
+      costs_per_lot:document.getElementById('st-cost').value, archive_days:document.getElementById('st-arch').value,
+      payment_due_hours:document.getElementById('st-due').value, resubmit_deadline_hours:document.getElementById('st-rv').value,
+      recheck_period_days:document.getElementById('st-rc').value, video_keep_days:document.getElementById('st-vk').value,
+      min_invoice:document.getElementById('st-mi').value,
+      restrict_on_overdue:document.getElementById('st-ro').value==='true',
+      payment_info:document.getElementById('st-pay').value, support_info:document.getElementById('st-sup').value,
+      terms_version:document.getElementById('st-tv').value, terms_text:document.getElementById('st-tt').value,
+      signal_default_valid_hours:document.getElementById('st-svh').value,
+    };
+    try{await api('/api/admin/settings',{method:'PUT',body});toast('تنظیمات ذخیره شد','okk');}catch(e){toast(e.message,'err');}
+  };
+}
+
+/* ══════════ اپراتورها ══════════ */
+async function renderOperators(){
+  const d=await api('/api/admin/operators');
+  views(`<div class="card"><h3>اپراتورهای پنل</h3>
+  <p class="small muted" style="margin-bottom:14px">مدیران اصلی (ADMIN_IDS) دسترسی کامل دارند؛ اپراتورهای زیر سطح‌بندی‌شده‌اند: اعتبارسنج / اپراتور سیگنال / مالی.</p>
+  ${d.operators.length?`<table><thead><tr><th>نام</th><th>شناسه تلگرام</th><th>نقش</th><th></th></tr></thead><tbody>
+  ${d.operators.map(o=>`<tr><td>${esc(o.name)}</td><td class="num">${o.uid}</td><td>${esc({validator:'اعتبارسنج',signals:'اپراتور سیگنال',finance:'مالی'}[o.role]||o.role)}</td>
+  <td><button class="btn sm danger" onclick="delOp(${o.uid})">حذف</button></td></tr>`).join('')}</tbody></table>`:'<div class="empty">اپراتوری ثبت نشده است.</div>'}
+  </div>
+  <div class="card"><h3>افزودن اپراتور</h3>
+    <div class="row3">
+      <div class="field"><label>نام</label><input id="op-name"></div>
+      <div class="field"><label>شناسه تلگرام</label><input id="op-uid" type="number"></div>
+      <div class="field"><label>نقش</label><select id="op-role"><option value="validator">اعتبارسنج</option><option value="signals">اپراتور سیگنال</option><option value="finance">مالی</option></select></div>
+    </div>
+    <div class="field"><label>رمز عبور (حداقل ۶ نویسه)</label><input id="op-pass" type="password"></div>
+    <button class="btn" onclick="addOp()">افزودن اپراتور</button>
+  </div>`);
+}
+async function addOp(){
+  try{await api('/api/admin/operators',{method:'POST',body:{
+    name:document.getElementById('op-name').value,uid:document.getElementById('op-uid').value,
+    role:document.getElementById('op-role').value,password:document.getElementById('op-pass').value}});
+    toast('اپراتور ذخیره شد','okk');go('operators');}catch(e){toast(e.message,'err');}
+}
+async function delOp(uid){confirmDo('حذف اپراتور','دسترسی این اپراتور به پنل حذف می‌شود.',async()=>{await api('/api/admin/operators/'+uid,{method:'DELETE'});toast('حذف شد','okk');go('operators');});}
+
+/* ══════════ شروع ══════════ */
+(async function init(){
+  if(!TOKEN){document.getElementById('login-wrap').style.display='flex';return;}
+  try{await bootApp();}catch(e){TOKEN='';localStorage.removeItem(TOKEN_KEY);document.getElementById('login-wrap').style.display='flex';}
+})();
+</script>
+</body>
+</html>
