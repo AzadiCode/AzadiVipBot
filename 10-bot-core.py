@@ -3,6 +3,7 @@
 # هسته‌ی ربات: نمونه‌ی سراسری، ابزارهای ارسال، /start (با لینک اختصاصی سیگنال)،
 # ثبت‌نام ۳ مرحله‌ای، دریافت ویدئو و مسیریاب دکمه‌ها/پیام‌ها.
 
+bot_app = None
 bot_instance = None
 bot_loop = None
 bot_ready_event = threading.Event()

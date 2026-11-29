@@ -52,6 +52,10 @@ MONGODB_URI = os.environ.get("MONGODB_URI", "").strip()
 API_HOST = os.environ.get("API_HOST", "0.0.0.0")
 API_PORT = int(os.environ.get("PORT", os.environ.get("API_PORT", "8000")))
 ADMIN_API_TOKEN = os.environ.get("ADMIN_API_TOKEN", "").strip()
+# وب‌هوک: آدرس عمومی سرویس (در Render خودکار از RENDER_EXTERNAL_URL خوانده می‌شود).
+# اگر هیچ‌کدام نبود (مثلاً اجرای محلی)، ربات خودکار روی پولینگ می‌ماند.
+WEBHOOK_URL = (os.environ.get("WEBHOOK_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+WEBHOOK_SECRET = hashlib.sha256(("gp-webhook:" + BOT_TOKEN).encode()).hexdigest()[:32]   # از توکن ساخته می‌شود؛ متغیر جدید لازم نیست
 
 OWNER_IDS = _ids(os.environ.get("ADMIN_IDS", ""))        # دسترسی کامل
 REVIEWER_IDS = _ids(os.environ.get("REVIEWER_IDS", ""))  # اعتبارسنجی، استثنا، درخواست‌ها

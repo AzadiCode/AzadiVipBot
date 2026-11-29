@@ -60,8 +60,8 @@ async def maintenance(bot: Bot):
 
 
 async def _post_init(app: Application):
-    global bot_instance, bot_loop, BOT_USERNAME
-    bot_instance, bot_loop = app.bot, asyncio.get_running_loop()
+    global bot_app, bot_instance, bot_loop, BOT_USERNAME
+    bot_app, bot_instance, bot_loop = app, app.bot, asyncio.get_running_loop()
     me = await app.bot.get_me()
     if not BOT_USERNAME:
         BOT_USERNAME = me.username
@@ -112,11 +112,46 @@ def startup_checks() -> bool:
     return ok
 
 
+@api.post("/telegram/<secret>")
+def telegram_webhook(secret):
+    """دریافت به‌روزرسانی‌های تلگرام (حالت وب‌هوک) روی همان پورت API."""
+    if not hmac.compare_digest(secret, WEBHOOK_SECRET) or \
+            not hmac.compare_digest(request.headers.get("X-Telegram-Bot-Api-Secret-Token", ""), WEBHOOK_SECRET):
+        return "", 403
+    if bot_app is None or bot_loop is None or not bot_ready_event.is_set():
+        return "", 503                       # ربات هنوز بالا نیامده؛ تلگرام دوباره می‌فرستد
+    data = request.get_json(silent=True)
+    if not data:
+        return "", 400
+    asyncio.run_coroutine_threadsafe(bot_app.update_queue.put(Update.de_json(data, bot_app.bot)), bot_loop)
+    return "", 200
+
+
+async def _run_webhook(app: Application):
+    await app.initialize()
+    await _post_init(app)
+    await app.start()
+    await app.bot.set_webhook(url=f"{WEBHOOK_URL}/telegram/{WEBHOOK_SECRET}", secret_token=WEBHOOK_SECRET,
+                              allowed_updates=Update.ALL_TYPES)
+    log.info("وب‌هوک تنظیم شد")
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await app.stop()
+        await _post_shutdown(app)
+        await app.shutdown()
+
+
 def main():
     if not startup_checks():
         sys.exit(1)
     threading.Thread(target=run_api, daemon=True, name="api").start()
-    build_application().run_polling(allowed_updates=Update.ALL_TYPES)
+    if WEBHOOK_URL:
+        log.info("حالت وب‌هوک")
+        asyncio.run(_run_webhook(build_application()))
+    else:
+        log.info("حالت پولینگ (WEBHOOK_URL / RENDER_EXTERNAL_URL تنظیم نشده)")
+        build_application().run_polling(allowed_updates=Update.ALL_TYPES)
 
 
 if __name__ == "__main__":

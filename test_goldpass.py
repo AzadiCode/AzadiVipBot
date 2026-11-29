@@ -1042,7 +1042,52 @@ class Api(unittest.TestCase):
         self.assertEqual(self.c.get("/api/report?start=2026-12-05&end=2026-12-01", headers=H).status_code, 400)
 
 
+# ══════════════════════════════════════════════════════════════════
+# وب‌هوک تلگرام: احراز هویت مسیر، آماده‌نبودن ربات، تحویل به صف
+# ══════════════════════════════════════════════════════════════════
 
+class Webhook(unittest.TestCase):
+    def setUp(self):
+        self.gp = fresh()
+        self.c = self.gp.api.test_client()
+        self.h = {"X-Telegram-Bot-Api-Secret-Token": self.gp.WEBHOOK_SECRET}
+        self.path = f"/telegram/{self.gp.WEBHOOK_SECRET}"
+        self._update = self.gp.Update
+
+    def tearDown(self):
+        self.gp.Update = self._update
+        self.gp.bot_ready_event.clear()
+        self.gp.bot_app = self.gp.bot_loop = None
+
+    def test_wrong_secret_in_path_or_header_is_403(self):
+        self.assertEqual(self.c.post("/telegram/wrong", json={"update_id": 1}, headers=self.h).status_code, 403)
+        self.assertEqual(self.c.post(self.path, json={"update_id": 1}).status_code, 403)
+
+    def test_not_ready_is_503_so_telegram_retries(self):
+        self.assertEqual(self.c.post(self.path, json={"update_id": 1}, headers=self.h).status_code, 503)
+
+    def test_update_is_queued(self):
+        queued = []
+
+        class Q:
+            async def put(self, u): queued.append(u)
+
+        async def serve():
+            loop = asyncio.get_running_loop()
+            self.gp.bot_app = NS(update_queue=Q(), bot="BOT")
+            self.gp.bot_loop = loop
+            self.gp.bot_ready_event.set()
+            self.gp.Update = NS(de_json=lambda d, b: ("upd", d["update_id"], b))
+            r = await loop.run_in_executor(None, lambda: self.c.post(self.path, json={"update_id": 7}, headers=self.h))
+            await asyncio.sleep(0.05)
+            return r.status_code
+
+        self.assertEqual(asyncio.run(serve()), 200)
+        self.assertEqual(queued, [("upd", 7, "BOT")])
+
+    def test_secret_comes_from_token_only(self):
+        self.assertEqual(len(self.gp.WEBHOOK_SECRET), 32)
+        self.assertNotIn(self.gp.BOT_TOKEN, self.gp.WEBHOOK_SECRET)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
