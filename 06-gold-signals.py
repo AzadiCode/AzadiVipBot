@@ -1,0 +1,327 @@
+# -*- coding: utf-8 -*-
+# ═══ 06-gold-signals ═══
+# موتور سیگنال: ساخت/انتشار/اصلاح نسخه‌دار، ثبت مشارکت با یک کلیک (idempotent)،
+# دفترکل زنجیره‌ای (hash chain) و بستن سیگنال با نتیجه‌ی مرجع.
+
+_ledger_lock = threading.RLock()
+
+_DIRS = {"buy": "BUY", "long": "BUY", "خرید": "BUY", "sell": "SELL", "short": "SELL", "فروش": "SELL"}
+_KEYS = {
+    "entry": "entry", "ورود": "entry",
+    "sl": "sl", "stop": "sl", "حدضرر": "sl", "حد ضرر": "sl",
+    "tp": "tp", "tps": "tp", "target": "tp", "targets": "tp", "هدف": "tp", "اهداف": "tp",
+    "valid": "valid", "اعتبار": "valid",
+    "note": "note", "notes": "note", "توضیح": "note", "توضیحات": "note",
+    "dir": "dir", "direction": "dir", "جهت": "dir",
+}
+
+
+# ══════════════════════════════════════════════════════════════════════
+# پارس سیگنال از متن ادمین
+# ══════════════════════════════════════════════════════════════════════
+def parse_signal_text(text: str, partial: bool = False) -> dict:
+    out = {}
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.lower() in _DIRS:
+            out["direction"] = _DIRS[line.lower()]
+            continue
+        m = re.match(r"^([^:：]+?)\s*[:：]\s*(.*)$", line) or re.match(r"^(\S+)\s+(.*)$", line)
+        if not m:
+            raise GoldError("err_signal_format", detail=f"خط نامفهوم: {line}")
+        key = _KEYS.get(m.group(1).strip().lower())
+        if not key:
+            raise GoldError("err_signal_format", detail=f"کلید ناشناخته: {m.group(1)}")
+        val = m.group(2).strip()
+        nums = [D(x) for x in re.findall(r"\d+(?:\.\d+)?", val.translate(_FA_DIGITS))]
+        if key == "dir":
+            d = _DIRS.get(val.lower())
+            if not d:
+                raise GoldError("err_signal_format", detail="جهت باید buy یا sell باشد")
+            out["direction"] = d
+        elif key == "entry":
+            if not 1 <= len(nums) <= 2:
+                raise GoldError("err_signal_format", detail="ورود: یک قیمت یا یک محدوده")
+            out["entry_low"], out["entry_high"] = min(nums), max(nums)
+        elif key == "sl":
+            if len(nums) != 1:
+                raise GoldError("err_signal_format", detail="حد ضرر باید یک قیمت باشد")
+            out["sl"] = nums[0]
+        elif key == "tp":
+            if not nums:
+                raise GoldError("err_signal_format", detail="حداقل یک هدف لازم است")
+            out["tps"] = nums
+        elif key == "valid":
+            if len(nums) != 1 or nums[0] <= 0:
+                raise GoldError("err_signal_format", detail="اعتبار را به دقیقه و عددی مثبت بنویسید")
+            out["valid_min"] = int(nums[0])
+        elif key == "note":
+            out["notes"] = val
+    if not partial:
+        for need, label in (("direction", "جهت"), ("entry_low", "ورود"), ("sl", "حد ضرر"), ("tps", "اهداف")):
+            if need not in out:
+                raise GoldError("err_signal_format", detail=f"«{label}» وارد نشده است")
+    return out
+
+
+def _check_levels(direction, entry_low, entry_high, sl, tps):
+    bad = validate_levels(direction, entry_ref(entry_low, entry_high), sl, tps)
+    if bad:
+        raise GoldError("err_signal_levels", detail=bad)
+
+
+# ══════════════════════════════════════════════════════════════════════
+# چرخه‌ی عمر سیگنال
+# ══════════════════════════════════════════════════════════════════════
+def get_signal(sid: str) -> Optional[dict]:
+    return storage.signals.get({"sid": sid})
+
+def need_signal(sid: str) -> dict:
+    s = get_signal(sid)
+    if not s:
+        raise GoldError("err_signal_not_found")
+    return s
+
+def _snapshot(sig: dict) -> dict:
+    keys = ("sid", "version", "symbol", "direction", "entry_low", "entry_high", "entry",
+            "sl", "tps", "notes", "valid_until", "published_at")
+    return {k: sig.get(k) for k in keys}
+
+def create_signal(actor: int, data: dict) -> dict:
+    _check_levels(data["direction"], data["entry_low"], data["entry_high"], data["sl"], data["tps"])
+    today = trading_day()
+    with storage.lock:
+        n = storage.signals.count({"created_day": today}) + 1
+        while True:
+            sid = f"G{today.replace('-', '')[2:]}-{n:02d}"
+            doc = {
+                "sid": sid, "symbol": "XAUUSD", "direction": data["direction"],
+                "entry_low": float(data["entry_low"]), "entry_high": float(data["entry_high"]),
+                "entry": float(entry_ref(data["entry_low"], data["entry_high"])),
+                "sl": float(data["sl"]), "tps": [float(x) for x in data["tps"]],
+                "valid_min": data.get("valid_min") or cfg()["signal_valid_min"],
+                "notes": data.get("notes", ""), "version": 1, "status": "draft",
+                "created_day": today, "day": None, "created_at": now_iso(), "created_by": actor,
+                "published_at": None, "valid_until": None, "closed_at": None,
+                "exit_price": None, "close_reason": None, "channel_message_id": None,
+            }
+            try:
+                storage.signals.insert(doc)
+                break
+            except DuplicateError:
+                n += 1
+    audit(actor, "signal.create", sid)
+    return doc
+
+def discard_draft(sid: str, actor: int):
+    s = need_signal(sid)
+    if s["status"] != "draft":
+        raise GoldError("err_bad_state", detail="فقط پیش‌نویس قابل حذف است")
+    storage.signals.update({"sid": sid}, set={"status": "cancelled", "close_reason": "draft_discarded",
+                                              "closed_at": now_iso()})
+    audit(actor, "signal.discard", sid)
+
+def publish_signal(sid: str, actor: int) -> dict:
+    s = need_signal(sid)
+    if s["status"] != "draft":
+        raise GoldError("err_bad_state", detail="این سیگنال قبلاً منتشر یا بسته شده است")
+    now = utcnow()
+    day = trading_day(now)
+    if _book_closed(day):                              # مشارکتِ بی‌تسویه در روز بسته‌شده ممکن نیست
+        raise GoldError("err_publish_day_closed")
+    valid_until = min(now + timedelta(minutes=s["valid_min"]), day_bounds(day)[1])
+    sig = storage.signals.find_and_update(
+        {"sid": sid, "status": "draft"},
+        set={"status": "published", "day": day, "published_at": iso(now), "valid_until": iso(valid_until)})
+    if not sig:
+        raise GoldError("err_bad_state", detail="این سیگنال قبلاً منتشر شده است")
+    storage.signal_versions.insert({"sid": sid, "version": sig["version"], "at": now_iso(), "by": actor,
+                                    "snapshot": _snapshot(sig)})
+    audit(actor, "signal.publish", sid, {"day": day, "valid_until": sig["valid_until"]})
+    return sig
+
+def set_channel_message(sid: str, message_id: int):
+    storage.signals.update({"sid": sid}, set={"channel_message_id": message_id})
+
+def snapshot_of(sid: str, version: int) -> Optional[dict]:
+    v = storage.signal_versions.get({"sid": sid, "version": version})
+    return v["snapshot"] if v else None
+
+def revise_signal(sid: str, actor: int, text: str):
+    """اصلاح = نسخه‌ی جدید؛ مشارکت‌های قبلی با نسخه‌ی خودشان باقی می‌مانند. (سیگنال, فهرست uid مشارکت‌کنندگان)"""
+    sig = need_signal(sid)
+    if sig["status"] != "published":
+        raise GoldError("err_bad_state", detail="فقط سیگنال فعال قابل اصلاح است")
+    ch = parse_signal_text(text, partial=True)
+    ch.pop("direction", None)                         # تغییر جهت مجاز نیست
+    entry_low = float(ch.get("entry_low", sig["entry_low"]))
+    entry_high = float(ch.get("entry_high", sig["entry_high"]))
+    sl = float(ch.get("sl", sig["sl"]))
+    tps = [float(x) for x in ch.get("tps", sig["tps"])]
+    _check_levels(sig["direction"], entry_low, entry_high, sl, tps)
+    upd = {"entry_low": entry_low, "entry_high": entry_high, "sl": sl, "tps": tps,
+           "entry": float(entry_ref(entry_low, entry_high)), "notes": ch.get("notes", sig["notes"]),
+           "version": sig["version"] + 1}
+    if "valid_min" in ch:
+        upd["valid_until"] = iso(min(utcnow() + timedelta(minutes=ch["valid_min"]), day_bounds(sig["day"])[1]))
+    new = storage.signals.find_and_update({"sid": sid, "status": "published", "version": sig["version"]}, set=upd)
+    if not new:
+        raise GoldError("err_bad_state", detail="هم‌زمان اصلاح دیگری ثبت شد؛ دوباره تلاش کنید")
+    storage.signal_versions.insert({"sid": sid, "version": new["version"], "at": now_iso(), "by": actor,
+                                    "snapshot": _snapshot(new)})
+    audit(actor, "signal.revise", sid, {"version": new["version"], "changes": list(ch)})
+    uids = [p["uid"] for p in storage.participations.find({"signal_id": sid, "status": "active"})]
+    return new, uids
+
+def _book_closed(day: str) -> bool:
+    b = storage.daily_books.get({"day": day})
+    return bool(b and b.get("status") == "closed")
+
+def cancel_signal(sid: str, actor: int, reason: str):
+    """(سیگنال, فهرست uid های حذف‌شده)."""
+    sig = need_signal(sid)
+    if sig["status"] not in ("published", "closed"):
+        raise GoldError("err_bad_state", detail="این سیگنال قابل لغو نیست")
+    if sig.get("day") and _book_closed(sig["day"]):
+        raise GoldError("err_day_closed")
+    sig = storage.signals.find_and_update({"sid": sid}, set={"status": "cancelled", "close_reason": reason,
+                                                            "closed_at": now_iso()})
+    parts = storage.participations.find({"signal_id": sid, "status": "active"})
+    storage.participations.update({"signal_id": sid, "status": "active"},
+                                  set={"status": "void", "settle_status": "void"}, many=True)
+    audit(actor, "signal.cancel", sid, {"reason": reason, "voided": len(parts)})
+    return sig, [p["uid"] for p in parts]
+
+def _compute(p: dict, exit_price) -> dict:
+    r = trade_result(p["direction"], p["entry_ref"], exit_price, p["lot"], p["contract_size"], p["cost_per_lot"])
+    return {"exit_price": float(exit_price), "price_move": float(r["price_move"]), "gross": float(r["gross"]),
+            "cost": float(r["cost"]), "net": float(r["net"]), "computed_at": now_iso()}
+
+def close_signal(sid: str, exit_price, reason: str, actor: int, correction: bool = False) -> dict:
+    """
+    بستن سیگنال با قیمت خروج مرجع و ثبت نتیجه‌ی هر مشارکت.
+    correction=True: اصلاح نتیجه‌ی سیگنال بسته‌شده (فقط تا قبل از تسویه‌ی روز؛ در سابقه ثبت می‌شود).
+    """
+    sig = need_signal(sid)
+    px = norm_number(str(exit_price))
+    if px is None or px <= 0:
+        raise GoldError("err_setting_value", detail="قیمت خروج معتبر نیست")
+    if sig["status"] == "closed" and not correction:
+        raise GoldError("err_bad_state", detail="این سیگنال قبلاً بسته شده است (برای اصلاح نتیجه از دستور /correctsignal استفاده کنید)")
+    if sig["status"] not in ("published", "closed"):
+        raise GoldError("err_bad_state", detail="این سیگنال فعال نیست")
+    if _book_closed(sig["day"]):
+        raise GoldError("err_day_closed")
+    old_exit = sig.get("exit_price")
+    storage.signals.update({"sid": sid}, set={
+        "status": "closed", "exit_price": float(px), "close_reason": reason,
+        "closed_at": sig.get("closed_at") or now_iso(),
+        **({"corrected_at": now_iso()} if correction else {})})
+    updated = []
+    for p in storage.participations.find({"signal_id": sid, "status": "active"}):
+        res = _compute(p, px)
+        storage.participations.update({"pid": p["pid"]}, set={"result": res})
+        updated.append({**p, "result": res})
+    audit(actor, "signal.correct" if correction else "signal.close", sid,
+          {"exit": float(px), "old_exit": old_exit, "reason": reason, "participations": len(updated)})
+    return {"signal": get_signal(sid), "participations": updated}
+
+def close_open_signals(day: str, exit_price, actor: int) -> list:
+    """پایان روز: همه‌ی موقعیت‌های مرجع باز همان روز با قیمت خروج مرجع بسته می‌شوند."""
+    out = []
+    for s in storage.signals.find({"day": day, "status": "published"}, sort=("published_at", 1)):
+        out.append(close_signal(s["sid"], exit_price, "eod", actor))
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════
+# مشارکت با یک کلیک (بخش ۸ و ۹)
+# ══════════════════════════════════════════════════════════════════════
+_LEDGER_FIELDS = ("seq", "prev_hash", "pid", "uid", "signal_id", "signal_version", "day", "clicked_at",
+                  "entry_ref", "direction", "lot", "fee_pct", "contract_size", "cost_per_lot")
+
+def _ledger_hash(row: dict) -> str:
+    body = json.dumps([row[k] for k in _LEDGER_FIELDS], ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+def participate(uid: int, sid: str) -> dict:
+    """
+    ثبت مشارکت. خروجی: {"status": ...} با یکی از:
+      ok | duplicate | not_found | not_registered | pending | resubmit | rejected | suspended |
+      restricted | overdue | expired | closed
+    در ok/duplicate کلیدهای participation و snapshot هم هست.
+    """
+    sig = get_signal(sid)
+    if not sig or sig["status"] == "draft":
+        return {"status": "not_found"}
+    u = get_user(uid)
+    gate = access_state(u)
+    if gate != "ok":
+        return {"status": gate}
+
+    dup = storage.participations.get({"uid": uid, "signal_id": sid})
+    if dup:
+        return {"status": "duplicate", "participation": dup, "snapshot": snapshot_of(sid, dup["signal_version"])}
+    if sig["status"] != "published":
+        return {"status": "closed"}
+    if now_iso() > sig["valid_until"]:
+        return {"status": "expired"}
+
+    u = profile_for_day(u, sig["day"])
+    s = cfg()
+    with _ledger_lock:
+        for _attempt in range(6):
+            dup = storage.participations.get({"uid": uid, "signal_id": sid})
+            if dup:
+                return {"status": "duplicate", "participation": dup, "snapshot": snapshot_of(sid, dup["signal_version"])}
+            last = storage.participations.get({}, sort=("seq", -1))
+            row = {
+                "seq": (last["seq"] + 1) if last else 1,
+                "prev_hash": last["hash"] if last else "GENESIS",
+                "pid": new_id("P", 10), "uid": uid, "signal_id": sid, "signal_version": sig["version"],
+                "day": sig["day"], "clicked_at": now_iso(), "entry_ref": sig["entry"], "direction": sig["direction"],
+                "lot": u["lot"], "fee_pct": u["fee_pct"],
+                "contract_size": s["contract_size"], "cost_per_lot": s["ref_cost_per_lot"],
+            }
+            row["hash"] = _ledger_hash(row)
+            row.update(status="active", result=None, settle_status="open", invoice_id=None)
+            try:
+                storage.participations.insert(row)
+                break
+            except DuplicateError:
+                # یا کلیک هم‌زمان همین عضو (حلقه در دور بعد آن را می‌بیند) یا برخورد شماره‌ی ردیف
+                # با نمونه‌ی دیگری از برنامه؛ در حالت دوم با شماره‌ی تازه دوباره تلاش می‌شود.
+                continue
+        else:
+            raise GoldError("err_generic")
+    return {"status": "ok", "participation": row, "snapshot": snapshot_of(sid, sig["version"])}
+
+def verify_ledger() -> dict:
+    """زنجیره‌ی هش دفترکل را از ابتدا بازتولید و با مقدار ذخیره‌شده مقایسه می‌کند."""
+    prev, n = "GENESIS", 0
+    for p in storage.participations.find({}, sort=("seq", 1)):
+        n += 1
+        if p["prev_hash"] != prev or p["hash"] != _ledger_hash(p):
+            return {"ok": False, "count": n, "broken_at": p["seq"]}
+        prev = p["hash"]
+    return {"ok": True, "count": n, "broken_at": None}
+
+
+# ══════════════════════════════════════════════════════════════════════
+# پرس‌وجوها
+# ══════════════════════════════════════════════════════════════════════
+def active_signals() -> list:
+    return storage.signals.find({"status": "published", "valid_until": {"$gt": now_iso()}},
+                                sort=("published_at", -1))
+
+def signals_of_day(day: str) -> list:
+    return storage.signals.find({"day": day, "status": {"$in": ["published", "closed", "cancelled"]}},
+                                sort=("published_at", 1))
+
+def participations_of_signal(sid: str) -> list:
+    return storage.participations.find({"signal_id": sid, "status": "active"}, sort=("seq", 1))
+
+def user_participations(uid: int, limit: int = 15) -> list:
+    return storage.participations.find({"uid": uid, "status": "active"}, sort=("seq", -1), limit=limit)
