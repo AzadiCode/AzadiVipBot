@@ -956,6 +956,18 @@ class AdminCommands(BotBase):
         self.click(OWNER, "adm:set")
         self.assertIn("/settings card", self.bot.texts(OWNER)[-1])
 
+    def test_cardcheck_reports_and_set_warns_when_persian_unavailable(self):
+        gp = self.gp
+        orig = gp.card_persian_ok
+        gp.card_persian_ok = lambda: False
+        try:
+            self.cmd(gp.cmd_cardcheck, OWNER, "/cardcheck")
+            self.assertIn("انگلیسی", self.bot.texts(OWNER)[-1])
+            self.cmd(gp.cmd_set, OWNER, "/set card_lang fa", ["card_lang", "fa"])
+            self.assertIn("/cardcheck", self.bot.texts(OWNER)[-1])
+        finally:
+            gp.card_persian_ok = orig
+
     def test_reviewer_cannot_use_owner_commands(self):
         gp = self.gp
         for fn in (gp.cmd_settings, gp.cmd_settle, gp.cmd_report, gp.cmd_exportday, gp.cmd_newsignal):

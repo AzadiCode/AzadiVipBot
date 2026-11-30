@@ -515,6 +515,7 @@ TEXTS = {
         "/settings — لیست تنظیمات (یه گروه: <code>/settings card</code>)\n"
         "/set کلید مقدار — تغییر تنظیم\n"
         "/cardhelp — راهنمای کارت و پست کانال\n"
+        "/cardcheck — چرا کارت انگلیسی می‌شه؟ بررسی فونت و شکل‌دهی فارسی\n"
         "/ledger و /audit — بررسی دفترکل و سوابق"
     ),
     "a_card_help": (
@@ -527,7 +528,7 @@ TEXTS = {
         "<code>/set card_lang fa</code> — همه‌ی نوشته‌ها فارسی\n"
         "<code>/set card_lang mix</code> — پیش‌فرض: عنوان‌ها انگلیسی (BUY، SL، TP) و توضیح‌ها فارسی\n"
         "<code>/set card_lang en</code> — همه انگلیسی\n"
-        "اگه با fa هم کارت انگلیسی بود، یعنی روی سرور فونت فارسی (پوشه‌ی fonts) یا پکیج‌های arabic-reshaper و python-bidi نیست؛ توی این حالت کارت خودش انگلیسی می‌شه. نام برند (AZADI VIP) و واحد pips ثابت‌ان و با زبان عوض نمی‌شن.\n\n"
+        "اگه با fa هم کارت انگلیسی بود، یعنی روی سرور فونت فارسی (دو فایل Vazirmatn کنار بقیه‌ی فایل‌ها) یا پکیج‌های arabic-reshaper و python-bidi نیست و کارت خودش انگلیسی می‌شه. علتش رو با /cardcheck ببین. نام برند (AZADI VIP) و واحد pips ثابت‌ان و با زبان عوض نمی‌شن.\n\n"
         "<b>◆ متن کارت اطلاعیه</b>\n"
         "<code>/set card_notice_title سیگنال تازه</code> — عنوان بزرگ (حداکثر 28 نویسه)\n"
         "<code>/set card_notice_note متن</code> — پیام وسط (حداکثر 170)\n"
@@ -543,6 +544,12 @@ TEXTS = {
         "<code>/set card_footer @آیدی_کانال</code> — پاورقی (حداکثر 60 نویسه؛ <code>none</code> = نام برند)\n"
         "برای روشن/خاموش می‌تونی 1 و 0 یا بله و خیر بنویسی."
     ),
+    "a_cardcheck": (
+        "<b>✦ بررسی کارت فارسی</b>\n\n{lines}\n\n{verdict}"
+    ),
+    "a_cardcheck_ok": "نتیجه: روی این سرور کارت فارسی کار می‌کنه. زبان تنظیم‌شده: <b>{lang}</b>، زبان واقعی کارت: <b>{real}</b>.",
+    "a_cardcheck_bad": "نتیجه: کارت همیشه انگلیسی ساخته می‌شه، حتی با <code>/set card_lang fa</code>.\n\n{fix}",
+    "a_card_lang_warn": "! تنظیم ذخیره شد، ولی روی این سرور فونت یا شکل‌دهی فارسی آماده نیست و کارت هنوز انگلیسی ساخته می‌شه. علتش رو با /cardcheck ببین.",
     "a_settings_more": "<b>✦ تنظیمات سیستم (ادامه)</b>\n\n{lines}",
     "a_settings_group": "<b>◆ {title}</b>\n{hint}\n\n{lines}",
     "a_settings_overview": (
@@ -822,7 +829,7 @@ COMMAND_DESC = {
     "revise": "اصلاح سیگنال", "closesignal": "بستن سیگنال", "correctsignal": "اصلاح نتیجه سیگنال",
     "cancelsignal": "لغو سیگنال", "participants": "مشارکت‌کنندگان سیگنال", "closeday": "بستن سیگنال‌های باز روز",
     "day": "عملکرد روزانه", "settle": "تسویه روزانه", "paid": "ثبت پرداخت صورت‌حساب",
-    "settings": "تنظیمات", "set": "تغییر تنظیم", "cardhelp": "راهنمای کارت و کانال", "ledger": "راستی‌آزمایی دفترکل", "audit": "رویدادهای ثبت‌شده",
+    "settings": "تنظیمات", "set": "تغییر تنظیم", "cardhelp": "راهنمای کارت و کانال", "cardcheck": "بررسی فارسی بودن کارت", "ledger": "راستی‌آزمایی دفترکل", "audit": "رویدادهای ثبت‌شده",
     "members": "فهرست اعضا", "report": "گزارش عملکرد بازه", "signalreport": "کارنامه سیگنال",
     "userhistory": "سوابق عضو", "exportday": "خروجی CSV عملکرد روز",
     "invite": "همکاری و درآمد",

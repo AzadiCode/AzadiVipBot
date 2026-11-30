@@ -772,11 +772,37 @@ async def cmd_settings(update, ctx, uid):
 async def cmd_cardhelp(update, ctx, uid):
     await safe_send(ctx.bot, uid, t("a_card_help"))
 
+@admin_cmd("*")
+async def cmd_cardcheck(update, ctx, uid):
+    d = card_diag()
+    ok_mark, bad_mark = "✓", "✕"
+    shaper = {"raqm": "raqm (داخل Pillow)", "reshaper": "arabic-reshaper + python-bidi"}.get(d["shaper"])
+    rows = [
+        f"{ok_mark if d['pillow'] else bad_mark} Pillow: {'نصب است' if d['pillow'] else 'نصب نیست'}",
+        f"{ok_mark if d['font'] else bad_mark} فونت فارسی (Vazirmatn-Regular.ttf): {'پیدا شد' if d['font'] else 'پیدا نشد'}",
+        f"{ok_mark if shaper else bad_mark} شکل‌دهی حروف: {shaper or 'هیچ راهی نیست'}",
+        f"{ok_mark if d['reshaper_pkg'] else bad_mark} پکیج arabic-reshaper: {'نصب است' if d['reshaper_pkg'] else 'نصب نیست'}",
+        f"{ok_mark if d['bidi_pkg'] else bad_mark} پکیج python-bidi: {'نصب است' if d['bidi_pkg'] else 'نصب نیست'}",
+    ]
+    fixes = []
+    if not d["pillow"]:
+        fixes.append("Pillow نصب نیست؛ توی requirements.txt باید Pillow باشه.")
+    if not d["font"]:
+        fixes.append("دو فایل Vazirmatn-Regular.ttf و Vazirmatn-Bold.ttf کنار بقیه‌ی فایل‌های پروژه دیپلوی نشدن؛ مطمئن شو توی گیت/زیپ هستن و .gitignore حذفشون نکرده.")
+    if d["pillow"] and not d["shaper"]:
+        fixes.append("توی requirements.txt این دو خط رو بذار و دوباره دیپلوی کن:\narabic-reshaper>=3.0\npython-bidi>=0.4.2")
+    real = card_lang_of(cfg().get("card_lang"))
+    verdict = t("a_cardcheck_ok", lang=cfg().get("card_lang"), real=real) if card_persian_ok() else \
+        t("a_cardcheck_bad", fix="\n".join(fixes) or "علت مشخص نشد؛ لاگ سرور رو ببین.")
+    await safe_send(ctx.bot, uid, t("a_cardcheck", lines=Raw("\n".join(rows)), verdict=Raw(verdict)))
+
 @admin_cmd("*", "/set کلید مقدار\nمثال: /set card_lang fa\nلیست کلیدها: /settings  |  راهنمای کارت و کانال: /cardhelp", 2)
 async def cmd_set(update, ctx, uid):
     key, raw = ctx.args[0], " ".join(ctx.args[1:])
     val = set_setting(key, raw, uid)
     await safe_send(ctx.bot, uid, t("a_set_ok", key=key, value=t("a_empty_value") if val is None else val))
+    if key == "card_lang" and val in ("fa", "mix") and not card_persian_ok():
+        await safe_send(ctx.bot, uid, t("a_card_lang_warn"))
 
 @admin_cmd("*")
 async def cmd_ledger(update, ctx, uid):

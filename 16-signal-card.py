@@ -8,7 +8,7 @@
 # عکس دستی ادمین همیشه اولویت دارد؛ کارت فقط جای خالی را پر می‌کند.
 #
 # تنظیمات: auto_card، card_lang (fa/en/mix)، card_logo، card_watermark، card_frame، card_footer.
-# فایل‌ها: logo.png کنار پروژه و فونت‌ها در fonts/ (Vazirmatn-Regular.ttf و Vazirmatn-Bold.ttf).
+# فایل‌ها: logo.png و فونت‌ها (Vazirmatn-Regular.ttf و Vazirmatn-Bold.ttf) همه کنار بقیه‌ی فایل‌های پروژه، بدون پوشه.
 # متن فارسی به شکل‌دهی نیاز دارد: arabic-reshaper + python-bidi، یا Pillow با raqm؛ اگر هیچ‌کدام
 # یا فونت فارسی نبود، کارت خودکار انگلیسی می‌شود و چیزی خراب نمی‌شود.
 
@@ -27,7 +27,7 @@ _CARD_C = {
     "text": (234, 238, 246), "muted": (140, 153, 176), "gold": (214, 178, 70),
     "buy": (34, 197, 94), "sell": (239, 68, 68), "dark": (8, 14, 26),
 }
-_CARD_FONT_DIRS = ("fonts", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu",
+_CARD_FONT_DIRS = ("", "fonts", "/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/dejavu",
                    "/usr/share/fonts/TTF", "/Library/Fonts", "C:/Windows/Fonts")
 _CARD_FA_REG, _CARD_FA_BOLD = ("Vazirmatn-Regular.ttf",), ("Vazirmatn-Bold.ttf",)
 _CARD_FONT_REG = _CARD_FA_REG + ("Inter-Regular.ttf", "DejaVuSans.ttf", "Arial.ttf", "arial.ttf")
@@ -108,8 +108,21 @@ def _card_shaper():
 
 
 def card_persian_ok() -> bool:
-    """فونت فارسی در fonts/ هست و راهی برای شکل‌دهی حروف وجود دارد؟"""
+    """فونت فارسی کنار فایل‌های پروژه هست و راهی برای شکل‌دهی حروف وجود دارد؟"""
     return bool(CARD_AVAILABLE and _card_find_file(_CARD_FA_REG) and _card_shaper()[0])
+
+
+def card_diag() -> dict:
+    """وضعیت لازمه‌ی کارت فارسی روی همین سرور (برای /cardcheck): Pillow، فونت، و راه شکل‌دهی حروف."""
+    def _has(mod):
+        try:
+            __import__(mod)
+            return True
+        except Exception:
+            return False
+    return {"pillow": bool(CARD_AVAILABLE), "font": _card_find_file(_CARD_FA_REG),
+            "shaper": _card_shaper()[0] if CARD_AVAILABLE else None,
+            "reshaper_pkg": _has("arabic_reshaper"), "bidi_pkg": _has("bidi")}
 
 
 def card_lang_of(value) -> str:
