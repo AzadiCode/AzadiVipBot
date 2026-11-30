@@ -26,7 +26,7 @@ def _q2(x) -> Decimal:
 def fee_group(balance, s: dict) -> dict:
     """
     کمتر از tier1 ⇒ low | از tier1 تا tier2 (شامل tier2) ⇒ mid | بالاتر ⇒ high
-    pct می‌تواند None باشد (گروه بالاتر هنوز تعیین نشده).
+    درصد گروه بالاتر از سقف دوم طبق تنظیمات، به‌صورت پیش‌فرض ۱۰٪ است.
     """
     b = _D(balance)
     if b < _D(s["fee_tier1_max"]):

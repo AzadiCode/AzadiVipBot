@@ -22,6 +22,9 @@ def cfg() -> dict:
         doc = storage.settings.get({"key": "main"}) or {}
         vals = _settings_defaults()
         vals.update(doc.get("values", {}))
+        # مهاجرت تنظیم قدیمی: گروه بالاتر از ۵۰۰ دلار اکنون نرخ پیش‌فرض قطعی ۱۰٪ دارد.
+        if vals.get("fee_pct_high") is None:
+            vals["fee_pct_high"] = 10.0
         _settings_cache.update(at=time.time(), v=vals)
     return dict(_settings_cache["v"])
 

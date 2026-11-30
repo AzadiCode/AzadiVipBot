@@ -91,5 +91,5 @@ async def cmd_exportday(update, ctx, uid):
     if not count:
         return await safe_send(ctx.bot, uid, t("a_export_none", day=day))
     data = io.BytesIO(("\ufeff" + text).encode("utf-8"))      # BOM: نمایش درست فارسی در اکسل
-    await ctx.bot.send_document(uid, document=data, filename=f"goldpass-{day}.csv",
+    await ctx.bot.send_document(uid, document=data, filename=f"azadi-vip-{day}.csv",
                                 caption=t("a_export_caption", day=day, count=count), parse_mode=ParseMode.HTML)

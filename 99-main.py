@@ -104,7 +104,7 @@ def startup_checks() -> bool:
     if not OWNER_IDS:
         log.warning("ADMIN_IDS خالی است؛ هیچ مالکی برای پنل مدیریت تعریف نشده.")
     if not CHANNEL_ID:
-        log.warning("GOLD_CHANNEL_ID خالی است؛ انتشار سیگنال در کانال کار نمی‌کند.")
+        log.warning("AZADI_CHANNEL_ID خالی است؛ انتشار سیگنال در کانال کار نمی‌کند.")
     if not ADMIN_API_TOKEN:
         log.warning("ADMIN_API_TOKEN خالی است؛ API مدیریتی غیرفعال می‌ماند.")
     if storage.is_memory:

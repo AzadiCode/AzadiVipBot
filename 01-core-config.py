@@ -34,10 +34,9 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s — %(message)s",
     level=logging.INFO, stream=sys.stdout,
 )
-log = logging.getLogger("GoldPass")
+log = logging.getLogger("AzadiVip")
 
-PRODUCT_NAME = "GOLD PASS"
-PRODUCT_SPEC_VERSION = "1.2"
+PRODUCT_NAME = "Azadi Vip"
 CONSENT_VERSION = "1.1"          # نسخه جدید متن قوانین و تعهدات عضویت
 
 
@@ -59,7 +58,7 @@ WEBHOOK_SECRET = hashlib.sha256(("gp-webhook:" + BOT_TOKEN).encode()).hexdigest(
 
 OWNER_IDS = _ids(os.environ.get("ADMIN_IDS", ""))        # دسترسی کامل
 REVIEWER_IDS = _ids(os.environ.get("REVIEWER_IDS", ""))  # اعتبارسنجی، استثنا، درخواست‌ها
-CHANNEL_ID = os.environ.get("GOLD_CHANNEL_ID", "").strip()
+CHANNEL_ID = os.environ.get("AZADI_CHANNEL_ID", os.environ.get("GOLD_CHANNEL_ID", "")).strip()  # نام قدیمی برای سازگاری پذیرفته می‌شود
 SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "").strip()
 BOT_USERNAME = os.environ.get("BOT_USERNAME", "").strip().lstrip("@")   # در استارت از get_me پر می‌شود
 
@@ -80,7 +79,7 @@ SETTINGS_SCHEMA = {
     "fee_tier2_max":     ("float",  500.0, "سقف گروه دوم؛ موجودی تا و شامل این عدد"),
     "fee_pct_low":       ("float",  30.0,  "درصد سهم مجموعه برای گروه اول"),
     "fee_pct_mid":       ("float",  20.0,  "درصد سهم مجموعه برای گروه دوم"),
-    "fee_pct_high":      ("float?", None,  "درصد گروه بالاتر از سقف دوم (هنوز تعیین نشده)"),
+    "fee_pct_high":      ("float",  10.0,  "درصد سهم مجموعه برای گروه بالاتر از ۵۰۰ دلار"),
     # لات ثابت
     "lot_min":           ("float",  0.01,  "کمترین لات مجاز"),
     "lot_max":           ("float",  1.00,  "بیشترین لات مجاز"),

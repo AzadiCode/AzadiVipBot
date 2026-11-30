@@ -6,7 +6,7 @@
 #   • ویدئوهای حساب هرگز از طریق API در دسترس نیستند (فقط داخل ربات و برای ادمین مجاز).
 #   • عملیات مالی/سیگنال همان سرویس‌های ربات را صدا می‌زنند؛ پس سابقه (audit) و قواعد یکسان است.
 
-api = Flask("goldpass-api")
+api = Flask("azadi-vip-api")
 api.json.ensure_ascii = False
 
 API_ACTOR = "api"
@@ -257,7 +257,7 @@ def api_report():
 def api_export(day: str):
     text, _ = day_csv(day)
     return Response("\ufeff" + text, mimetype="text/csv; charset=utf-8",
-                    headers={"Content-Disposition": f"attachment; filename=goldpass-{day}.csv"})
+                    headers={"Content-Disposition": f"attachment; filename=azadi-vip-{day}.csv"})
 
 
 # ── سیستم ──────────────────────────────────────────────────────────────
@@ -294,4 +294,4 @@ def run_api():
     except ImportError:
         api.run(host=API_HOST, port=API_PORT, threaded=True, use_reloader=False)
     else:
-        serve(api, host=API_HOST, port=API_PORT, threads=4, ident="goldpass")
+        serve(api, host=API_HOST, port=API_PORT, threads=4, ident="azadi-vip")

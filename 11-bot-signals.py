@@ -71,7 +71,7 @@ def signal_link(sid: str) -> str:
 async def publish_to_channel(bot: Bot, sig: dict):
     """(موفق؟, توضیح). مشخصات اصلی سیگنال در کانال منتشر نمی‌شود؛ فقط اعلان و دکمه."""
     if not CHANNEL_ID:
-        return False, "GOLD_CHANNEL_ID تنظیم نشده است"
+        return False, "AZADI_CHANNEL_ID تنظیم نشده است"
     text = t("channel_signal", sid=sig["sid"], valid_until=fmt_dt(sig["valid_until"]))
     try:
         msg = await bot.send_message(CHANNEL_ID, text, parse_mode=ParseMode.HTML,

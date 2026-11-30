@@ -81,7 +81,7 @@ def main_menu_kb() -> InlineKeyboardMarkup:
     )
 
 def reg_start_kb() -> InlineKeyboardMarkup:
-    return kb([(BTN["start_reg"], "reg:start")], [(BTN["rules"], "reg:rules")], [(BTN["decline"], "reg:decline")])
+    return kb([(BTN["start_reg"], "reg:start")], [(BTN["decline"], "reg:decline")])
 
 async def send_home(update: Update, u: dict):
     v, step = u["validation"], u.get("reg_step")
