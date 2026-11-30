@@ -46,6 +46,12 @@ def _coerce_setting(typ: str, raw):
     return s
 
 
+_CLEARABLE_TEXT_SETTINGS = {                       # متن‌های دلخواه: «-» یعنی برگشت به پیش‌فرض؛ مقدار = حداکثر طول
+    "channel_notice_text": 700, "card_notice_title": 28, "card_notice_note": 170,
+    "card_notice_cta": 34, "card_notice_warn": 190,
+}
+
+
 def set_setting(key: str, raw, actor: int):
     if key not in SETTINGS_SCHEMA:
         raise GoldError("err_setting_unknown")
@@ -56,6 +62,16 @@ def set_setting(key: str, raw, actor: int):
             ZoneInfo(val)
         if key == "day_start_hour" and not 0 <= val <= 23:
             raise ValueError("بین ۰ تا ۲۳")
+        if key in _CLEARABLE_TEXT_SETTINGS and val == "-":
+            val = ""
+        if key in _CLEARABLE_TEXT_SETTINGS and len(val) > _CLEARABLE_TEXT_SETTINGS[key]:
+            raise ValueError(f"حداکثر {_CLEARABLE_TEXT_SETTINGS[key]} نویسه")
+        if key == "channel_post_mode" and val not in ("notice", "teaser"):
+            raise ValueError("فقط notice یا teaser")
+        if key == "card_lang" and val not in ("fa", "en", "mix"):
+            raise ValueError("فقط fa یا en یا mix")
+        if key == "card_footer" and val is not None and len(val) > 60:
+            raise ValueError("حداکثر ۶۰ نویسه")
         if key == "lot_step" and val <= 0:
             raise ValueError("باید بزرگ‌تر از صفر باشد")
         if (key.startswith("fee_pct") or key == "referral_pct") and val is not None and not 0 <= val <= 100:

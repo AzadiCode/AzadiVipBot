@@ -1411,6 +1411,7 @@ class SignalCardsAndPhotos(BotBase):
 
     def test_channel_post_has_pips_and_reward_but_hides_prices(self):
         gp = self.gp
+        gp.set_setting("channel_post_mode", "teaser", OWNER)                   # حالت قدیمی: جهت و پیپ در پست
         sig = self.draft()
         self.click(OWNER, f"adm:pub:{sig['sid']}")
         post = self.bot.texts("-100123")[0]
@@ -1421,8 +1422,8 @@ class SignalCardsAndPhotos(BotBase):
 
     def test_channel_can_show_levels_when_enabled(self):
         gp = self.gp
-        gp.set_setting("channel_show_levels", "true", OWNER) if hasattr(gp, "set_setting") else \
-            gp.storage.settings.upsert({"key": "main"}, {"values": {"channel_show_levels": True}})
+        gp.set_setting("channel_post_mode", "teaser", OWNER)
+        gp.set_setting("channel_show_levels", "true", OWNER)
         gp._settings_cache.update(at=0.0, v=None)
         sig = self.draft()
         self.click(OWNER, f"adm:pub:{sig['sid']}")
@@ -1746,6 +1747,125 @@ class SignalCard(BotBase):
                                           sl=2656.0, tps=[2646.0, 2641.0]), True)
         self.assertTrue(sell.startswith(self.PNG))
 
+    def test_card_is_compact_landscape(self):
+        from io import BytesIO
+        from PIL import Image
+        w, h = Image.open(BytesIO(self.gp.make_card_png(self.snap(), False))).size
+        self.assertEqual((w, h), (1080, 560))
+        self.assertLess(h, w / 1.8)                                                   # کوتاه و افقی
+
+    def test_language_options_and_safe_fallback(self):
+        gp = self.gp
+        self.assertEqual(gp.card_lang_of("xx"), "mix" if gp.card_persian_ok() else "en")   # مقدار نامعتبر ⇒ پیش‌فرض
+        d = gp.card_data(self.snap(), False)
+        fa, en = gp.render_card({**d, "lang": "fa"}), gp.render_card({**d, "lang": "en"})
+        self.assertNotEqual(fa, en)
+        orig = gp.card_persian_ok
+        gp.card_persian_ok = lambda: False                                            # فونت یا شکل‌دهی نیست
+        try:
+            self.assertEqual(gp.card_lang_of("fa"), "en")                             # خودکار انگلیسی، بدون خطا
+            self.assertTrue(gp.render_card({**d, "lang": "fa"}).startswith(self.PNG))
+        finally:
+            gp.card_persian_ok = orig
+
+    def test_options_logo_watermark_frame_footer_render(self):
+        gp = self.gp
+        d = gp.card_data(self.snap(), True)
+        self.assertTrue(d["logo"] and d["watermark"] and d["frame"])
+        plain = gp.render_card({**d, "logo": False, "watermark": False, "frame": False})
+        fancy = gp.render_card({**d, "footer": "@AzadiVip"})
+        self.assertTrue(plain.startswith(self.PNG) and fancy.startswith(self.PNG))
+        self.assertNotEqual(plain, fancy)
+
+    def test_card_settings_are_validated(self):
+        gp = self.gp
+        self.assertEqual(gp.set_setting("card_lang", "fa", OWNER), "fa")
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("card_lang", "de", OWNER)
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("card_footer", "x" * 61, OWNER)
+        gp.set_setting("card_logo", "0", OWNER)
+        self.assertFalse(gp.card_data(self.snap(), False)["logo"])
+
+    def test_missing_logo_file_is_fine(self):
+        gp = self.gp
+        orig = gp._card_find_file
+        gp._card_logo_image.cache_clear()
+        gp._card_find_file = lambda names, dirs=None: None if names == ("logo.png",) else orig(names) if dirs is None else orig(names, dirs)
+        try:
+            self.assertTrue(gp.render_card(gp.card_data(self.snap(), False)).startswith(self.PNG))
+        finally:
+            gp._card_find_file = orig
+            gp._card_logo_image.cache_clear()
+
+    # ── حالت اطلاعیه (پیش‌فرض کانال): جهت و پیپ و قیمت اصلاً بیرون نمی‌آید ──
+    LEAKS = ("خرید", "فروش", "BUY", "SELL", "پیپ", "pips", "1:", "2650", "2645", "2655", "2660", "ریسک")
+
+    def test_default_channel_post_is_announcement_without_any_signal_detail(self):
+        for text in ("/newsignal\nbuy 2650.5\nsl 2645\ntp 2655 2660", "/newsignal\nsell 2650.5\nsl 2656\ntp 2646"):
+            self.bot.sent.clear(); self.bot.photos.clear()
+            self.cmd(self.gp.cmd_newsignal, OWNER, text)
+            sig = self.gp.draft_signals()[0]                                          # جدیدترین پیش‌نویس
+            self.click(OWNER, f"adm:pub:{sig['sid']}")
+            post = self.bot.texts("-100123")[0]
+            self.assertIn(sig["sid"], post)
+            self.assertIn("فقط اطلاعیه", post)
+            for leak in self.LEAKS:
+                self.assertNotIn(leak, post)
+            self.gp.storage.signals.update({"sid": sig["sid"]}, set={"status": "cancelled"})
+
+    def test_notice_ignores_channel_show_levels(self):
+        gp = self.gp
+        gp.set_setting("channel_show_levels", "true", OWNER)
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        post = self.bot.texts("-100123")[0]
+        self.assertNotIn("2650", post); self.assertNotIn("2645", post)
+
+    def test_teaser_mode_keeps_old_behaviour(self):
+        gp = self.gp
+        gp.set_setting("channel_post_mode", "teaser", OWNER)
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        post = self.bot.texts("-100123")[0]
+        self.assertIn("1:0.8", post); self.assertIn("پیپ", post)
+
+    def test_custom_notice_text_is_escaped_and_resettable(self):
+        gp = self.gp
+        gp.set_setting("channel_notice_text", "سیگنال {sid} آماده شد <b>x</b>\\nبرو ربات تا {valid_until}", OWNER)
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        post = self.bot.texts("-100123")[0]
+        self.assertIn(f"سیگنال {sig['sid']} آماده شد", post)
+        self.assertIn("&lt;b&gt;x&lt;/b&gt;", post)                                   # HTML ادمین بی‌خطر می‌شود
+        self.assertIn("\nبرو ربات", post)
+        self.assertEqual(gp.set_setting("channel_notice_text", "-", OWNER), "")       # «-» ⇒ پیش‌فرض
+
+    def test_notice_settings_validation(self):
+        gp = self.gp
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("channel_post_mode", "loud", OWNER)
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("card_notice_title", "x" * 29, OWNER)
+        self.assertEqual(gp.set_setting("card_notice_cta", "ورود به ربات", OWNER), "ورود به ربات")
+
+    def test_notice_card_renders_and_texts_are_editable(self):
+        gp = self.gp
+        base = gp.card_data(self.snap(), False, notice=True)
+        self.assertTrue(base["notice"] and not base["with_prices"])
+        default = gp.render_card(base)
+        self.assertTrue(default.startswith(self.PNG))
+        self.assertNotEqual(default, gp.make_card_png(self.snap(), False))            # با کارت سیگنال فرق دارد
+        gp.set_setting("card_notice_title", "سیگنال تازه", OWNER)
+        gp.set_setting("card_notice_cta", "برو داخل ربات", OWNER)
+        gp._settings_cache.update(at=0.0, v=None)
+        edited = gp.card_data(self.snap(), False, notice=True)
+        self.assertEqual((edited["custom"]["card_notice_title"], edited["custom"]["card_notice_cta"]),
+                         ("سیگنال تازه", "برو داخل ربات"))
+        self.assertNotEqual(gp.render_card(edited), default)
+        for lang in ("en", "fa", "mix"):
+            self.assertTrue(gp.render_card({**edited, "lang": lang}).startswith(self.PNG))
+
     def test_broken_render_never_blocks(self):
         gp = self.gp
         self.assertIsNone(gp.make_card_png({"sid": "x"}, True))                       # داده‌ی ناقص ⇒ None، نه استثنا
@@ -1756,7 +1876,7 @@ class SignalCard(BotBase):
         photo = [p for c, p in self.bot.photos if c == "-100123"]
         self.assertEqual(len(photo), 1)
         self.assertTrue(photo[0].startswith(self.PNG))
-        self.assertIn("1:0.8", self.bot.texts("-100123")[0])                          # کپشن متنی مثل قبل
+        self.assertIn("اطلاعیه", self.bot.texts("-100123")[0])                        # پیش‌فرض: اطلاعیه، نه سیگنال
 
     def test_manual_image_has_priority_over_card(self):
         gp = self.gp
