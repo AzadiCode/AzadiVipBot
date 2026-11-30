@@ -299,11 +299,48 @@ def panel_invoices():
               f"adm:paid:{i['invoice_id']}")] for i in invs[:10]]
     return t("a_invoices_pick", count=len(invs), lines=Raw("\n".join(lines))), kb(*rows, _nav())
 
-def settings_text() -> str:
+def _setting_groups() -> list:
+    """گروه‌های تنظیمات؛ کلیدی که در گروهی نیامده باشد در «سایر» می‌آید تا هیچ تنظیمی گم نشود."""
+    groups = [(gid, title, hint, [k for k in keys if k in SETTINGS_SCHEMA]) for gid, title, hint, keys in SETTINGS_GROUPS]
+    used = {k for g in groups for k in g[3]}
+    rest = [k for k in SETTINGS_SCHEMA if k not in used]
+    if rest:
+        groups.append(("other", "سایر", "", rest))
+    return groups
+
+def _setting_value(v) -> str:
+    if v is None or v == "":
+        return t("a_empty_value")
+    if isinstance(v, bool):
+        return t("a_word_yes") if v else t("a_word_no")
+    return str(v)
+
+def settings_chunks(only: str = None, limit: int = 3000) -> list:
+    """متن تنظیمات به چند پیام (هر کدام زیر سقف تلگرام)، گروه‌بندی‌شده؛ only = شناسه‌ی یک گروه."""
     s = cfg()
-    lines = [t("a_settings_line", key=k, value=t("a_empty_value") if s[k] is None else s[k], desc=SETTINGS_SCHEMA[k][2])
-             for k in SETTINGS_SCHEMA]
-    return t("a_settings_title", lines=Raw("\n".join(lines)))
+    blocks = []
+    for gid, title, hint, keys in _setting_groups():
+        if only and gid != only:
+            continue
+        lines = "\n\n".join(t("a_settings_line", key=k, value=_setting_value(s[k]), desc=SETTINGS_SCHEMA[k][2]) for k in keys)
+        blocks.append(t("a_settings_group", title=title, hint=hint, lines=Raw(lines)))
+    chunks, cur = [], ""
+    for b in blocks:
+        if cur and len(cur) + len(b) + 2 > limit:
+            chunks.append(cur)
+            cur = b
+        else:
+            cur = f"{cur}\n\n{b}" if cur else b
+    if cur:
+        chunks.append(cur)
+    return [t("a_settings_title" if i == 0 else "a_settings_more", lines=Raw(c)) for i, c in enumerate(chunks)]
+
+def settings_text() -> str:
+    return "\n\n".join(settings_chunks())
+
+def settings_overview() -> str:
+    rows = "\n".join(t("a_settings_group_line", gid=gid, title=title, count=len(keys)) for gid, title, _h, keys in _setting_groups())
+    return t("a_settings_overview", groups=Raw(rows))
 
 def ledger_text() -> str:
     r = verify_ledger()
@@ -352,10 +389,12 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         set_awaiting(uid, None)
         return await show(update, *panel_home(uid))
     if act == "help":
-        rows = [[(BTN["a_cmds"], "adm:cmds")]] if can(uid, "*") else []
+        rows = [[(BTN["a_cmds"], "adm:cmds")], [(BTN["a_cardhelp"], "adm:cardhelp")]] if can(uid, "*") else []
         return await show(update, t("a_help"), kb(*rows, _nav()))
     if act == "cmds":
         return await show(update, t("a_commands"), kb(_nav("adm:help")))
+    if act == "cardhelp":
+        return await show(update, t("a_card_help"), kb(_nav("adm:help")))
 
     # ── صف اعتبارسنجی ──
     if act == "queue":
@@ -544,7 +583,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     if act in ("reports", "rep7", "rep30"):
         return await cb_admin_reports(update, ctx, uid, act)
     if act == "set":
-        return await show(update, settings_text(), kb(_nav("adm:reports")))
+        return await show(update, settings_overview(), kb([(BTN["a_cardhelp"], "adm:cardhelp")], _nav("adm:reports")))
     if act == "ledger":
         return await show(update, ledger_text(), kb(_nav("adm:reports")))
     if act == "audit":
@@ -723,9 +762,17 @@ async def cmd_signalhelp(update, ctx, uid):
 
 @admin_cmd("*")
 async def cmd_settings(update, ctx, uid):
-    await safe_send(ctx.bot, uid, settings_text())
+    arg = (ctx.args[0].strip().lower() if ctx.args else "")
+    if arg and arg not in {g[0] for g in _setting_groups()}:
+        return await safe_send(ctx.bot, uid, settings_overview())
+    for chunk in settings_chunks(arg or None):
+        await safe_send(ctx.bot, uid, chunk)
 
-@admin_cmd("*", "/set کلید مقدار", 2)
+@admin_cmd("*")
+async def cmd_cardhelp(update, ctx, uid):
+    await safe_send(ctx.bot, uid, t("a_card_help"))
+
+@admin_cmd("*", "/set کلید مقدار\nمثال: /set card_lang fa\nلیست کلیدها: /settings  |  راهنمای کارت و کانال: /cardhelp", 2)
 async def cmd_set(update, ctx, uid):
     key, raw = ctx.args[0], " ".join(ctx.args[1:])
     val = set_setting(key, raw, uid)

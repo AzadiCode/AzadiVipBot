@@ -914,10 +914,47 @@ class AdminCommands(BotBase):
     def test_settings_and_set_commands_work(self):
         gp = self.gp
         self.cmd(gp.cmd_settings, OWNER, "/settings")
-        self.assertIn("fee_pct_low", self.bot.texts(OWNER)[-1])
+        self.assertIn("fee_pct_low", "\n".join(self.bot.texts(OWNER)))
         self.cmd(gp.cmd_set, OWNER, "/set fee_pct_high 15", ["fee_pct_high", "15"])
         self.assertIn(gp.t("a_set_ok", key="fee_pct_high", value=15.0), self.bot.texts(OWNER))
         self.assertEqual(gp.cfg()["fee_pct_high"], 15.0)
+
+    def test_settings_are_grouped_and_fit_telegram_limit(self):
+        gp = self.gp
+        self.cmd(gp.cmd_settings, OWNER, "/settings")
+        texts = self.bot.texts(OWNER)
+        self.assertTrue(all(len(x) < 4096 for x in texts))
+        joined = "\n".join(texts)
+        for key in gp.SETTINGS_SCHEMA:
+            self.assertIn(f"<code>{key}</code>", joined, key)
+        self.assertIn("کارت گرافیکی", joined)
+
+    def test_every_setting_belongs_to_a_group(self):
+        gp = self.gp
+        grouped = [k for _g, _t, _h, keys in gp.SETTINGS_GROUPS for k in keys]
+        self.assertEqual(sorted(grouped), sorted(gp.SETTINGS_SCHEMA))
+
+    def test_settings_single_group_and_unknown_group(self):
+        gp = self.gp
+        self.cmd(gp.cmd_settings, OWNER, "/settings card", ["card"])
+        out = "\n".join(self.bot.texts(OWNER))
+        self.assertIn("card_lang", out)
+        self.assertNotIn("fee_pct_low", out)
+        self.cmd(gp.cmd_settings, OWNER, "/settings zzz", ["zzz"])
+        self.assertIn("/settings card", self.bot.texts(OWNER)[-1])
+
+    def test_cardhelp_command_and_panel_button(self):
+        gp = self.gp
+        self.cmd(gp.cmd_cardhelp, OWNER, "/cardhelp")
+        text = self.bot.texts(OWNER)[-1]
+        for needle in ("card_lang fa", "channel_post_mode", "card_notice_title", "{sid}", "channel_notice_text"):
+            self.assertIn(needle, text)
+        self.assertLess(len(text), 4096)
+        self.assertIn("cardhelp", gp.ADMIN_COMMANDS)
+        self.click(OWNER, "adm:cardhelp")
+        self.assertIn("card_lang", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, "adm:set")
+        self.assertIn("/settings card", self.bot.texts(OWNER)[-1])
 
     def test_reviewer_cannot_use_owner_commands(self):
         gp = self.gp

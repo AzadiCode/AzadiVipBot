@@ -94,19 +94,19 @@ SETTINGS_SCHEMA = {
     # سیگنال
     "signal_valid_min":  ("int",    60,    "مهلت پیش‌فرض دریافت سیگنال پس از انتشار (دقیقه)"),
     "pip_size":          ("float",  0.1,   "اندازه هر پیپ طلا به قیمت (۰.۱ یعنی حرکت ۱ دلاری = ۱۰ پیپ)"),
-    "channel_show_levels": ("bool", False, "نمایش قیمت‌های ورود/حد ضرر/اهداف در پست کانال (خاموش = فقط پیپ و ریوارد)"),
-    "channel_post_mode": ("str",    "notice", "حالت پست کانال: notice = فقط اطلاعیه (بدون جهت، پیپ و ریوارد) | teaser = جهت و فاصله‌ها به پیپ"),
-    "channel_notice_text": ("str",  "",    "متن دلخواه پست اطلاعیه؛ جایگزین‌ها: {sid} {symbol} {valid_until} {minutes} و \\n برای خط جدید؛ «-» = پیش‌فرض"),
+    "channel_show_levels": ("bool", False, "نمایش قیمت‌های ورود/حد ضرر/اهداف در پست کانال؛ فقط در حالت teaser اثر دارد (در حالت notice هیچ‌وقت قیمت نمی‌آید)"),
+    "channel_post_mode": ("str",    "notice", "حالت پست کانال. notice (پیش‌فرض) = فقط اطلاعیه «سیگنال جدید ثبت شد»، بدون جهت و پیپ و قیمت | teaser = جهت و فاصله‌ها به پیپ هم نمایش داده می‌شود. مثال: /set channel_post_mode teaser"),
+    "channel_notice_text": ("str",  "",    "متن دلخواه پست اطلاعیه کانال (حداکثر 700 نویسه). جایگزین‌ها: {sid} شناسه، {symbol} نماد، {valid_until} پایان مهلت، {minutes} مدت مهلت؛ \\n = خط جدید؛ «-» = برگشت به پیش‌فرض"),
     "auto_card":         ("bool",   True,  "ساخت خودکار کارت گرافیکی سیگنال (کانال و ربات) وقتی ادمین عکس نگذاشته باشد"),
-    "card_lang":         ("str",    "mix", "زبان کارت: fa فارسی، en انگلیسی، mix ترکیبی (عنوان‌ها انگلیسی، توضیح‌ها فارسی)"),
+    "card_lang":         ("str",    "mix", "زبان نوشته‌های کارت: fa = همه فارسی | en = همه انگلیسی | mix = عنوان‌ها انگلیسی (BUY، SL، TP) و توضیح‌ها فارسی. اگر فونت فارسی روی سرور نباشد کارت خودکار انگلیسی می‌شود. مثال: /set card_lang fa"),
     "card_logo":         ("bool",   True,  "نمایش لوگو (فایل logo.png) روی کارت سیگنال"),
     "card_watermark":    ("bool",   True,  "واترمارک کم‌رنگ لوگو پشت نمودار سطوح کارت"),
     "card_frame":        ("bool",   True,  "قاب طلایی و درخشش دور کارت"),
-    "card_footer":       ("str",    "",    "متن پاورقی کارت (مثلاً آیدی کانال)؛ خالی = نام برند"),
-    "card_notice_title": ("str",    "",    "عنوان کارت اطلاعیه کانال؛ «-» = پیش‌فرض"),
-    "card_notice_note":  ("str",    "",    "پیام وسط کارت اطلاعیه؛ «-» = پیش‌فرض"),
-    "card_notice_cta":   ("str",    "",    "متن دکمه‌ی کارت اطلاعیه (مثلاً: دریافت سیگنال از ربات)؛ «-» = پیش‌فرض"),
-    "card_notice_warn":  ("str",    "",    "هشدار پایین کارت اطلاعیه؛ «-» = پیش‌فرض"),
+    "card_footer":       ("str",    "",    "متن پاورقی کارت (مثلاً آیدی کانال، حداکثر 60 نویسه)؛ خالی (none) = نام برند"),
+    "card_notice_title": ("str",    "",    "عنوان بزرگ کارت اطلاعیه (حداکثر 28 نویسه)؛ «-» = پیش‌فرض. مثال: /set card_notice_title سیگنال تازه"),
+    "card_notice_note":  ("str",    "",    "پیام وسط کارت اطلاعیه (حداکثر 170 نویسه)؛ «-» = پیش‌فرض"),
+    "card_notice_cta":   ("str",    "",    "متن دکمه‌ی طلایی کارت اطلاعیه (حداکثر 34 نویسه، مثلاً: دریافت سیگنال از ربات)؛ «-» = پیش‌فرض"),
+    "card_notice_warn":  ("str",    "",    "هشدار قرمز پایین کارت اطلاعیه (حداکثر 190 نویسه)؛ «-» = پیش‌فرض"),
     # تسویه
     "due_hours":         ("int",    48,    "مهلت پرداخت صورت‌حساب (ساعت)"),
     "block_on_overdue":  ("bool",   True,  "محدودکردن مشارکت جدید در صورت سررسیدگذشته"),
@@ -124,6 +124,33 @@ SETTINGS_SCHEMA = {
     # پشتیبانی
     "support_contact":   ("str",    SUPPORT_CONTACT, "شناسه یا لینک پشتیبانی"),
 }
+
+# گروه‌بندی تنظیمات برای /settings و پنل: (شناسه برای /settings شناسه، عنوان، توضیح کوتاه، کلیدها)
+SETTINGS_GROUPS = [
+    ("fees", "کارمزد", "گروه‌های کارمزدی بر پایه‌ی موجودی عضو و سهم مجموعه از سود",
+     ["fee_tier1_max", "fee_tier2_max", "fee_pct_low", "fee_pct_mid", "fee_pct_high"]),
+    ("lot", "لات", "محدوده‌ی لات ثابت عضو",
+     ["lot_min", "lot_max", "lot_step", "lot_max_per_1000"]),
+    ("calc", "محاسبه مرجع", "عددهای پایه‌ی محاسبه‌ی پیپ و سود",
+     ["contract_size", "ref_cost_per_lot", "pip_size"]),
+    ("time", "زمان", "منطقه‌ی زمانی و شروع روز معاملاتی",
+     ["timezone", "day_start_hour"]),
+    ("signal", "سیگنال", "مهلت دریافت سیگنال",
+     ["signal_valid_min"]),
+    ("channel", "پست کانال", "چی توی کانال منتشر می‌شه. راهنما: /cardhelp",
+     ["channel_post_mode", "channel_show_levels", "channel_notice_text"]),
+    ("card", "کارت گرافیکی", "ظاهر و زبان و متن کارت سیگنال. راهنما: /cardhelp",
+     ["auto_card", "card_lang", "card_logo", "card_watermark", "card_frame", "card_footer",
+      "card_notice_title", "card_notice_note", "card_notice_cta", "card_notice_warn"]),
+    ("settle", "تسویه و پرداخت", "مهلت صورت‌حساب و روش پرداخت",
+     ["due_hours", "block_on_overdue", "pay_info"]),
+    ("check", "اعتبارسنجی و استثنا", "بررسی موجودی، ویدئو و رسیدگی به ادعاها",
+     ["resubmit_hours", "recheck_days", "video_keep_days", "exception_claim_hours", "exception_review_hours"]),
+    ("referral", "همکاری و درآمد", "سهم معرف",
+     ["referral_enabled", "referral_pct"]),
+    ("support", "پشتیبانی", "راه ارتباط عضو با پشتیبانی",
+     ["support_contact"]),
+]
 
 def _settings_defaults() -> dict:
     return {k: v[1] for k, v in SETTINGS_SCHEMA.items()}

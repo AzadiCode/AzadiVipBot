@@ -95,6 +95,7 @@ BTN = {
     "a_reports": "گزارش‌ها و سیستم",
     "a_help": "راهنما",
     "a_cmds": "فهرست کامل دستورها",
+    "a_cardhelp": "راهنمای کارت و کانال",
     "a_approve": "تأیید عضویت",
     "a_reject": "رد عضویت",
     "a_recheck": "درخواست ویدئوی مجدد",
@@ -440,7 +441,7 @@ TEXTS = {
     "err_day_closed": "روز معاملاتی بسته شده و امکان تغییر نتیجه وجود نداره.",
     "err_open_signals": "هنوز {count} سیگنال باز مونده. اول اون‌ها رو ببند؛ بعد تسویه رو انجام بده.",
     "err_nothing_to_settle": "برای این روز مشارکتی وجود نداره که تسویه بشه.",
-    "err_setting_unknown": "این گزینه در تنظیمات وجود نداره.",
+    "err_setting_unknown": "این گزینه در تنظیمات وجود نداره. لیست کلیدها رو با /settings ببین.",
     "err_setting_value": "مقدار واردشده برای این تنظیم معتبر نیست: {detail}",
     "err_request_unknown": "این درخواست پیدا نشد یا قبلاً بررسی شده.",
     "err_invoice_unknown": "این صورت‌حساب پیدا نشد یا در وضعیت پرداخت نیست.",
@@ -474,8 +475,11 @@ TEXTS = {
         "/revise شناسه — اصلاح سیگنال\n"
         "/user شناسه — پرونده عضو\n"
         "/setbalance ‏· /setlot ‏· /setfee شناسه مقدار\n"
-        "/report [از] [تا] — گزارش بازه\n"
-        "/set کلید مقدار — تغییر تنظیمات"
+        "/report [از] [تا] — گزارش بازه\n\n"
+        "<b>◆ تنظیمات، کارت و کانال</b>\n"
+        "/settings — لیست تنظیمات، گروه‌بندی‌شده و با توضیح هر کدوم\n"
+        "/set کلید مقدار — تغییر یه تنظیم، مثلاً <code>/set card_lang fa</code>\n"
+        "/cardhelp — راهنمای کارت سیگنال و پست کانال (زبان، متن‌ها، ظاهر)"
     ),
     "a_commands": (
         "<b>✦ راهنمای مدیریت</b>\n\n"
@@ -508,9 +512,48 @@ TEXTS = {
         "/signalreport شناسه — کارنامه سیگنال\n"
         "/userhistory شناسه — سوابق عضو\n"
         "/exportday [تاریخ] — خروجی روز\n"
-        "/settings و /set — مشاهده و تغییر تنظیمات\n"
+        "/settings — لیست تنظیمات (یه گروه: <code>/settings card</code>)\n"
+        "/set کلید مقدار — تغییر تنظیم\n"
+        "/cardhelp — راهنمای کارت و پست کانال\n"
         "/ledger و /audit — بررسی دفترکل و سوابق"
     ),
+    "a_card_help": (
+        "<b>✦ راهنمای کارت و پست کانال</b>\n\n"
+        "همه‌ی این‌ها با <code>/set کلید مقدار</code> عوض می‌شن، بدون دیپلوی و همون لحظه اعمال می‌شن. لیست کامل تنظیمات: /settings\n\n"
+        "<b>◆ توی کانال چی منتشر بشه؟</b>\n"
+        "<code>/set channel_post_mode notice</code> — پیش‌فرض: فقط اطلاعیه (نماد، زمان انتشار و مهلت). جهت، پیپ، ریسک به ریوارد و قیمت توی کانال نمیاد و فقط عضو تأییدشده داخل ربات می‌بینه.\n"
+        "<code>/set channel_post_mode teaser</code> — جهت و فاصله‌ها به پیپ هم توی کانال میاد. قیمت‌ها فقط وقتی میان که <code>channel_show_levels</code> هم روشن باشه.\n\n"
+        "<b>◆ زبان کارت</b>\n"
+        "<code>/set card_lang fa</code> — همه‌ی نوشته‌ها فارسی\n"
+        "<code>/set card_lang mix</code> — پیش‌فرض: عنوان‌ها انگلیسی (BUY، SL، TP) و توضیح‌ها فارسی\n"
+        "<code>/set card_lang en</code> — همه انگلیسی\n"
+        "اگه با fa هم کارت انگلیسی بود، یعنی روی سرور فونت فارسی (پوشه‌ی fonts) یا پکیج‌های arabic-reshaper و python-bidi نیست؛ توی این حالت کارت خودش انگلیسی می‌شه. نام برند (AZADI VIP) و واحد pips ثابت‌ان و با زبان عوض نمی‌شن.\n\n"
+        "<b>◆ متن کارت اطلاعیه</b>\n"
+        "<code>/set card_notice_title سیگنال تازه</code> — عنوان بزرگ (حداکثر 28 نویسه)\n"
+        "<code>/set card_notice_note متن</code> — پیام وسط (حداکثر 170)\n"
+        "<code>/set card_notice_cta متن</code> — دکمه‌ی طلایی (حداکثر 34)\n"
+        "<code>/set card_notice_warn متن</code> — هشدار قرمز پایین (حداکثر 190)\n"
+        "با مقدار <code>-</code> هر کدوم به متن پیش‌فرض برمی‌گرده.\n\n"
+        "<b>◆ متن پست کانال</b>\n"
+        "<code>/set channel_notice_text سیگنال {{sid}} ثبت شد؛ تا {{valid_until}} از ربات بگیرید</code>\n"
+        "جایگزین‌ها: {{sid}} شناسه، {{symbol}} نماد، {{valid_until}} پایان مهلت، {{minutes}} مدت مهلت. برای خط جدید <code>\\n</code> بنویس. حداکثر 700 نویسه؛ <code>-</code> = پیش‌فرض.\n\n"
+        "<b>◆ ظاهر کارت</b>\n"
+        "<code>/set auto_card 0</code> — خاموش‌کردن کارت خودکار (1 = روشن)\n"
+        "<code>/set card_logo 0</code> لوگو · <code>/set card_watermark 0</code> واترمارک · <code>/set card_frame 0</code> قاب طلایی\n"
+        "<code>/set card_footer @آیدی_کانال</code> — پاورقی (حداکثر 60 نویسه؛ <code>none</code> = نام برند)\n"
+        "برای روشن/خاموش می‌تونی 1 و 0 یا بله و خیر بنویسی."
+    ),
+    "a_settings_more": "<b>✦ تنظیمات سیستم (ادامه)</b>\n\n{lines}",
+    "a_settings_group": "<b>◆ {title}</b>\n{hint}\n\n{lines}",
+    "a_settings_overview": (
+        "<b>✦ تنظیمات سیستم</b>\n\n"
+        "برای دیدن مقدار فعلی و توضیح هر تنظیم، یکی از این دستورها رو بفرست:\n\n{groups}\n\n"
+        "همه‌ی گروه‌ها با هم: /settings\n"
+        "تغییر یه تنظیم: <code>/set کلید مقدار</code>\n"
+        "مثال: <code>/set card_lang fa</code>\n"
+        "راهنمای کارت و کانال: /cardhelp"
+    ),
+    "a_settings_group_line": "<code>/settings {gid}</code> — {title} ({count} تنظیم)",
     "a_signal_help": (
         "<b>✦ ثبت سریع سیگنال با متن</b>\n\n"
         "قالب زیر رو کپی کن و عددها رو عوض کن؛ همین سه خط کافیه:\n\n"
@@ -658,8 +701,16 @@ TEXTS = {
     "a_paid_btn": "ثبت پرداخت {invoice_id}  |  {amount}",
     "a_reports_hub": "<b>✦ گزارش‌ها و سیستم</b>\n\nگزارش یا ابزار موردنظر رو انتخاب کن.\nبازه‌ی دلخواه: <code>/report 2026-11-01 2026-11-29</code>",
 
-    "a_settings_title": "<b>✦ تنظیمات سیستم</b>\n\nبرای تغییر، دستور <code>/set کلید مقدار</code> رو بفرست. برای خالی‌کردن مقدار، <code>none</code> رو وارد کن.\n\n{lines}",
-    "a_settings_line": "<code>{key}</code> = {value}\n{desc}",
+    "a_settings_title": (
+        "<b>✦ تنظیمات سیستم</b>\n\n"
+        "تغییر: <code>/set کلید مقدار</code>\n"
+        "مثال: <code>/set card_lang fa</code>\n"
+        "روشن/خاموش: 1 یا 0\n"
+        "خالی‌کردن یه مقدار: <code>none</code> (برای متن‌های کارت و کانال، <code>-</code> یعنی برگشت به پیش‌فرض)\n"
+        "فقط یه گروه: <code>/settings card</code>\n"
+        "راهنمای کارت و کانال: /cardhelp\n\n{lines}"
+    ),
+    "a_settings_line": "<code>{key}</code> = <b>{value}</b>\n{desc}",
     "a_set_ok": "✓ مقدار {key} به {value} تغییر کرد.",
     "a_ledger_ok": "✓ دفترکل سالمه. {count} رکورد بررسی شد.",
     "a_ledger_broken": "! در دفترکل از رکورد {seq} ناهماهنگی پیدا شد. {count} رکورد بررسی شد.",
@@ -771,7 +822,7 @@ COMMAND_DESC = {
     "revise": "اصلاح سیگنال", "closesignal": "بستن سیگنال", "correctsignal": "اصلاح نتیجه سیگنال",
     "cancelsignal": "لغو سیگنال", "participants": "مشارکت‌کنندگان سیگنال", "closeday": "بستن سیگنال‌های باز روز",
     "day": "عملکرد روزانه", "settle": "تسویه روزانه", "paid": "ثبت پرداخت صورت‌حساب",
-    "settings": "تنظیمات", "set": "تغییر تنظیم", "ledger": "راستی‌آزمایی دفترکل", "audit": "رویدادهای ثبت‌شده",
+    "settings": "تنظیمات", "set": "تغییر تنظیم", "cardhelp": "راهنمای کارت و کانال", "ledger": "راستی‌آزمایی دفترکل", "audit": "رویدادهای ثبت‌شده",
     "members": "فهرست اعضا", "report": "گزارش عملکرد بازه", "signalreport": "کارنامه سیگنال",
     "userhistory": "سوابق عضو", "exportday": "خروجی CSV عملکرد روز",
     "invite": "همکاری و درآمد",
