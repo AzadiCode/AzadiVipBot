@@ -104,7 +104,7 @@ async def send_home(update: Update, u: dict):
         if step and step != "done":
             await show(update, t("reg_incomplete"), kb([(BTN["resume_reg"], "reg:resume")]))
         else:
-            await show(update, t("welcome"), welcome_kb())
+            await show(update, t("welcome"), reg_start_kb())
     elif v == "approved":
         await show(update, t("menu_title", status=VALIDATION_FA[v]), main_menu_kb())
     elif v == "pending":

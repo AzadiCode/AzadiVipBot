@@ -145,7 +145,7 @@ BTN = {
     "a_m_rejected": "ردشده",
     "a_m_all": "همه",
     # دعوت و درآمد
-    "ref_menu": "دعوت و درآمد",
+    "ref_menu": "همکاری و درآمد",
     "ref_share": "ارسال لینک دعوت",
     "ref_withdraw": "درخواست برداشت",
     "a_referrals": "معرف‌ها و سهم‌ها",
@@ -167,7 +167,7 @@ BTN_STYLE = {
     "support": "primary", "report_issue": "primary", "req_lot": "primary", "req_balance": "primary",
     "a_recheck": "primary", "a_evidence": "primary", "a_new_signal": "primary", "a_close_sig": "primary",
     "a_settle": "primary", "a_close_day": "primary",
-    "ref_menu": "primary", "ref_share": "primary", "ref_withdraw": "success",
+    "ref_menu": "success", "ref_share": "primary", "ref_withdraw": "success",
     "a_referrals": "primary", "a_ref_payout": "success",
     "a_buy": "success", "a_sell": "danger", "a_img_add": "primary", "a_img_change": "primary",
 }
@@ -709,7 +709,7 @@ TEXTS = {
 
     # دعوت و درآمد (معرف)
     "ref_home": (
-        "<b>✦ دعوت و درآمد</b>\n\n"
+        "<b>✦ همکاری و درآمد</b>\n\n"
         "تریدر جدید رو با لینک اختصاصی خودت دعوت کن. وقتی کارمزد اون تریدر پرداخت بشه، {pct} از کارمزد دریافتی مجموعه "
         "به‌عنوان سهم معرف برای تو ثبت می‌شه. برای این کار نیازی به سرمایه معاملاتی نداری و چیزی از سود یا هزینه‌ی تریدر کم نمی‌شه.\n\n"
         "<b>◆ لینک اختصاصی تو</b>\n{link}\n\n"
@@ -725,7 +725,7 @@ TEXTS = {
         "— فقط کارمزد واقعی و پرداخت‌شده مبنای سهم معرفه؛ ثبت‌نام یا عضوگیری به‌تنهایی درآمد نداره.\n"
         "— هر تریدر فقط یک معرف داره و بعد از ثبت‌نام قابل تغییر نیست."
     ),
-    "ref_disabled": "— سیستم دعوت و درآمد فعلاً غیرفعاله.",
+    "ref_disabled": "— بخش همکاری و درآمد فعلاً غیرفعاله.",
     "ref_no_link": "فعلاً در دسترس نیست؛ کمی بعد دوباره سر بزن",
     "ref_share_text": "با این لینک وارد Azadi Vip شو",
     "ref_joined_dm": "<b>◆ یک کاربر جدید با لینک اختصاصی تو وارد ربات شد.</b>",
@@ -765,6 +765,6 @@ COMMAND_DESC = {
     "settings": "تنظیمات", "set": "تغییر تنظیم", "ledger": "راستی‌آزمایی دفترکل", "audit": "رویدادهای ثبت‌شده",
     "members": "فهرست اعضا", "report": "گزارش عملکرد بازه", "signalreport": "کارنامه سیگنال",
     "userhistory": "سوابق عضو", "exportday": "خروجی CSV عملکرد روز",
-    "invite": "دعوت و درآمد",
+    "invite": "همکاری و درآمد",
 }
 COMMAND_DESC = {k: _latin_digits(v) for k, v in COMMAND_DESC.items()}
