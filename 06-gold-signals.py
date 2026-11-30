@@ -19,7 +19,17 @@ _KEYS = {
 # ══════════════════════════════════════════════════════════════════════
 # پارس سیگنال از متن ادمین
 # ══════════════════════════════════════════════════════════════════════
+def _nums_of(text: str) -> list:
+    return [D(x) for x in re.findall(r"\d+(?:\.\d+)?", (text or "").translate(_FA_DIGITS))]
+
+
 def parse_signal_text(text: str, partial: bool = False) -> dict:
+    """
+    قالب ساده (فقط سه خط اجباری):      قالب‌های دیگر هم پذیرفته می‌شود:
+        buy 2650.5                        buy  /  entry: 2650-2652  /  tp1: 2655 + tp2: 2660
+        sl 2645                           valid 90  یا  valid 1.5h   |   note توضیح
+        tp 2655 2660
+    """
     out = {}
     for raw in (text or "").splitlines():
         line = raw.strip()
@@ -28,14 +38,23 @@ def parse_signal_text(text: str, partial: bool = False) -> dict:
         if line.lower() in _DIRS:
             out["direction"] = _DIRS[line.lower()]
             continue
+        head = line.split(None, 1)
+        if head[0].lower() in _DIRS and ":" not in line and "：" not in line:      # «buy 2650.5» در یک خط
+            out["direction"] = _DIRS[head[0].lower()]
+            nums = _nums_of(head[1])
+            if not 1 <= len(nums) <= 2:
+                raise GoldError("err_signal_format", detail="ورود: یک قیمت یا یک محدوده")
+            out["entry_low"], out["entry_high"] = min(nums), max(nums)
+            continue
         m = re.match(r"^([^:：]+?)\s*[:：]\s*(.*)$", line) or re.match(r"^(\S+)\s+(.*)$", line)
         if not m:
             raise GoldError("err_signal_format", detail=f"خط نامفهوم: {line}")
-        key = _KEYS.get(m.group(1).strip().lower())
+        key_raw = m.group(1).strip().lower().translate(_FA_DIGITS)
+        key = _KEYS.get(key_raw) or ("tp" if re.fullmatch(r"(tp|target|هدف)\s*\d+", key_raw) else None)   # tp1, tp2, ...
         if not key:
             raise GoldError("err_signal_format", detail=f"کلید ناشناخته: {m.group(1)}")
         val = m.group(2).strip()
-        nums = [D(x) for x in re.findall(r"\d+(?:\.\d+)?", val.translate(_FA_DIGITS))]
+        nums = _nums_of(val)
         if key == "dir":
             d = _DIRS.get(val.lower())
             if not d:
@@ -52,11 +71,12 @@ def parse_signal_text(text: str, partial: bool = False) -> dict:
         elif key == "tp":
             if not nums:
                 raise GoldError("err_signal_format", detail="حداقل یک هدف لازم است")
-            out["tps"] = nums
+            out["tps"] = out.get("tps", []) + nums
         elif key == "valid":
             if len(nums) != 1 or nums[0] <= 0:
-                raise GoldError("err_signal_format", detail="اعتبار را به دقیقه و عددی مثبت بنویسید")
-            out["valid_min"] = int(nums[0])
+                raise GoldError("err_signal_format", detail="مهلت دریافت را به‌صورت عدد مثبت بنویسید؛ مثلاً 90 (دقیقه) یا 2h")
+            hours = bool(re.search(r"ساعت|h(?:ours?|rs?)?\b", val.lower()))
+            out["valid_min"] = max(1, int(nums[0] * (60 if hours else 1)))
         elif key == "note":
             out["notes"] = val
     if not partial:
@@ -103,6 +123,7 @@ def create_signal(actor: int, data: dict) -> dict:
                 "sl": float(data["sl"]), "tps": [float(x) for x in data["tps"]],
                 "valid_min": data.get("valid_min") or cfg()["signal_valid_min"],
                 "notes": data.get("notes", ""), "version": 1, "status": "draft",
+                "image_file_id": data.get("image_file_id") or None, "image_public": True,
                 "created_day": today, "day": None, "created_at": now_iso(), "created_by": actor,
                 "published_at": None, "valid_until": None, "closed_at": None,
                 "exit_price": None, "close_reason": None, "channel_message_id": None,
@@ -114,6 +135,41 @@ def create_signal(actor: int, data: dict) -> dict:
                 n += 1
     audit(actor, "signal.create", sid)
     return doc
+
+def update_draft(sid: str, actor: int, *, valid_min: Optional[int] = None, notes: Optional[str] = None,
+                 image_file_id: Optional[str] = None, clear_image: bool = False,
+                 image_public: Optional[bool] = None) -> dict:
+    """ویرایش پیش‌نویس پیش از انتشار: مهلت دریافت، توضیح، عکس (و اینکه عکس در کانال هم بیاید یا نه)."""
+    s = need_signal(sid)
+    if s["status"] != "draft":
+        raise GoldError("err_bad_state", detail="فقط پیش‌نویس قابل ویرایش است")
+    upd = {}
+    if valid_min is not None:
+        if not 1 <= int(valid_min) <= 1440:
+            raise GoldError("err_signal_format", detail="مهلت دریافت باید بین 1 تا 1440 دقیقه باشد")
+        upd["valid_min"] = int(valid_min)
+    if notes is not None:
+        upd["notes"] = notes.strip()
+    if clear_image:
+        upd.update(image_file_id=None, image_public=True)
+    elif image_file_id:
+        upd["image_file_id"] = image_file_id
+    if image_public is not None:
+        upd["image_public"] = bool(image_public)
+    if upd:
+        storage.signals.update({"sid": sid, "status": "draft"}, set=upd)
+        audit(actor, "signal.draft_edit", sid, {"fields": sorted(upd)})
+    return get_signal(sid)
+
+def draft_signals() -> list:
+    return storage.signals.find({"status": "draft"}, sort=("created_at", -1), limit=10)
+
+def metrics_of(snap: dict) -> dict:
+    """پیپ و ریوارد سیگنال (یا نسخه‌ی ثبت‌شده‌ی آن) با اندازه‌ی پیپِ تنظیمات."""
+    pip = D(cfg().get("pip_size") or "0.1")
+    if pip <= 0:
+        pip = D("0.1")
+    return signal_metrics(snap["direction"], snap["entry"], snap["sl"], snap["tps"], pip)
 
 def discard_draft(sid: str, actor: int):
     s = need_signal(sid)

@@ -12,12 +12,53 @@ def _entry_text(snap: dict) -> str:
         return fmt_price(snap["entry"])
     return f"{fmt_price(snap['entry_low'])} تا {fmt_price(snap['entry_high'])} (مرجع {fmt_price(snap['entry'])})"
 
+def levels_block(snap: dict, with_prices: bool = True) -> Raw:
+    """
+    سطوح سیگنال همراه با پیپ و ریوارد هر هدف.
+    with_prices=False ⇒ نسخه‌ی عمومی کانال: فقط فاصله‌ها به پیپ، بدون قیمت‌ها.
+    """
+    m = metrics_of(snap)
+    lines = []
+    if with_prices:
+        if snap["entry_low"] == snap["entry_high"]:
+            lines.append(t("lv_entry", price=fmt_price(snap["entry"])))
+        else:
+            lines.append(t("lv_entry_range", low=fmt_price(snap["entry_low"]), high=fmt_price(snap["entry_high"]),
+                           price=fmt_price(snap["entry"])))
+        lines.append(t("lv_sl", price=fmt_price(snap["sl"]), pips=fmt_pips(m["risk"])))
+        for i, tp in enumerate(m["targets"], 1):
+            lines.append(t("lv_tp", n=i, price=fmt_price(tp["price"]), pips=fmt_pips(tp["pips"]), rr=fmt_rr(tp["rr"])))
+    else:
+        lines.append(t("lv_pub_sl", pips=fmt_pips(m["risk"])))
+        for i, tp in enumerate(m["targets"], 1):
+            lines.append(t("lv_pub_tp", n=i, pips=fmt_pips(tp["pips"]), rr=fmt_rr(tp["rr"])))
+    return Raw("\n".join(lines))
+
+def _notes_block(snap: dict) -> Raw:
+    return Raw(t("signal_notes", notes=snap["notes"]) if snap.get("notes") else "")
+
+def _version_tag(snap: dict) -> Raw:
+    return Raw(t("sig_version_tag", version=snap["version"]) if int(snap.get("version") or 1) > 1 else "")
+
 def signal_detail_text(snap: dict, p: dict) -> str:
-    notes = t("signal_notes", notes=snap["notes"]) if snap.get("notes") else ""
-    return t("signal_detail", sid=snap["sid"], version=snap["version"], badge=t("badge_participated"),
-             symbol=snap["symbol"], direction=DIRECTION_FA[snap["direction"]], entry=_entry_text(snap),
-             sl=fmt_price(snap["sl"]), tps=_tps_text(snap["tps"]), valid_until=fmt_dt(snap["valid_until"]),
-             lot=fmt_lot(p["lot"]), pid=p["pid"], notes=Raw(notes))
+    """کارت کامل سیگنال برای عضوِ مشارکت‌کننده (با برآورد ریسک/سود به لات ثابت خودش)."""
+    m = metrics_of(snap)
+    unit = D(p["contract_size"]) * D(p["lot"])
+    risk_usd = abs(D(snap["entry"]) - D(snap["sl"])) * unit
+    reward_usd = abs(D(snap["tps"][-1]) - D(snap["entry"])) * unit
+    return t("signal_detail", sid=snap["sid"], version=_version_tag(snap), badge=t("badge_participated"),
+             direction=DIRECTION_FA[snap["direction"]], levels=levels_block(snap), rr=fmt_rr(m["rr_last"]),
+             lot=fmt_lot(p["lot"]), risk_usd=fmt_money(risk_usd), reward_usd=fmt_money(reward_usd),
+             notes=_notes_block(snap), pid=p["pid"])
+
+def channel_text(sig: dict) -> str:
+    """پست کانال: پیپ و ریوارد همیشه؛ قیمت‌ها و توضیح فقط اگر تنظیم channel_show_levels روشن باشد."""
+    show_levels = bool(cfg().get("channel_show_levels"))
+    minutes = int((parse_iso(sig["valid_until"]) - parse_iso(sig["published_at"])).total_seconds() // 60)
+    return t("channel_signal", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
+             levels=levels_block(sig, with_prices=show_levels), rr=fmt_rr(metrics_of(sig)["rr_last"]),
+             valid_until=fmt_time(sig["valid_until"]), valid_min=minutes,
+             notes=_notes_block(sig) if show_levels else Raw(""), )
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -34,8 +75,10 @@ async def handle_signal_click(update: Update, ctx: ContextTypes.DEFAULT_TYPE, si
     if st in ("ok", "duplicate"):
         head = t("participation_ok") if st == "ok" else t("participation_duplicate")
         await safe_send(bot, chat, head)
-        await safe_send(bot, chat, signal_detail_text(res["snapshot"], res["participation"]),
-                        kb([(BTN["invoice"], "m:inv"), (BTN["archive"], "m:arch")], menu_button()))
+        sig = get_signal(sid) or {}
+        await send_card(bot, chat, signal_detail_text(res["snapshot"], res["participation"]),
+                        kb([(BTN["invoice"], "m:inv"), (BTN["archive"], "m:arch")], menu_button()),
+                        photo=sig.get("image_file_id"))
         return
 
     simple = {
@@ -69,13 +112,28 @@ def signal_link(sid: str) -> str:
     return f"https://t.me/{BOT_USERNAME}?start=sig_{sid}"
 
 async def publish_to_channel(bot: Bot, sig: dict):
-    """(موفق؟, توضیح). مشخصات اصلی سیگنال در کانال منتشر نمی‌شود؛ فقط اعلان و دکمه."""
+    """
+    (موفق؟, توضیح). پست کانال: جهت، فاصله‌ها به پیپ، ریسک به ریوارد و مهلت (قیمت‌ها فقط با channel_show_levels).
+    اگر سیگنال عکس دارد و «عکس در کانال» روشن است، همراه پست می‌رود؛ خطای عکس به ارسال بدون عکس برمی‌گردد.
+    """
     if not CHANNEL_ID:
         return False, "AZADI_CHANNEL_ID تنظیم نشده است"
-    text = t("channel_signal", sid=sig["sid"], valid_until=fmt_dt(sig["valid_until"]))
+    text = channel_text(sig)
+    markup = kb([(BTN["get_signal"], None, signal_link(sig["sid"]))])
+    photo = sig.get("image_file_id") if sig.get("image_public", True) else None
     try:
-        msg = await bot.send_message(CHANNEL_ID, text, parse_mode=ParseMode.HTML,
-                                     reply_markup=kb([(BTN["get_signal"], None, signal_link(sig["sid"]))]))
+        msg = None
+        if photo:
+            try:
+                if len(text) <= 1000:
+                    msg = await bot.send_photo(CHANNEL_ID, photo, caption=text, parse_mode=ParseMode.HTML,
+                                               reply_markup=markup)
+                else:
+                    await bot.send_photo(CHANNEL_ID, photo)
+            except TelegramError as e:
+                log.warning(f"عکس سیگنال در کانال ارسال نشد؛ فقط متن می‌رود: {e}")
+        if msg is None:
+            msg = await bot.send_message(CHANNEL_ID, text, parse_mode=ParseMode.HTML, reply_markup=markup)
         set_channel_message(sig["sid"], msg.message_id)
         return True, ""
     except TelegramError as e:
@@ -91,21 +149,25 @@ async def channel_post(bot: Bot, key: str, **kw):
 
 async def notify_revision(bot: Bot, sig: dict, uids: list):
     await channel_post(bot, "channel_revised", sid=sig["sid"], version=sig["version"])
-    notes = t("signal_notes", notes=sig["notes"]) if sig.get("notes") else ""
+    levels, rr = levels_block(sig), fmt_rr(metrics_of(sig)["rr_last"])
     for uid in uids:
         p = storage.participations.get({"uid": uid, "signal_id": sig["sid"]})
         await safe_send(bot, uid, t("signal_revised_dm", sid=sig["sid"], version=sig["version"],
                                     old_version=p["signal_version"] if p else "—",
-                                    entry=_entry_text(sig), sl=fmt_price(sig["sl"]), tps=_tps_text(sig["tps"]),
-                                    notes=Raw(notes)))
+                                    direction=DIRECTION_FA[sig["direction"]], levels=levels, rr=rr,
+                                    notes=_notes_block(sig)))
 
 async def notify_results(bot: Bot, closed: dict):
     sig = closed["signal"]
-    await channel_post(bot, "channel_closed", sid=sig["sid"])
+    pip = D(cfg().get("pip_size") or "0.1")
+    ref_pips = signed_pips(sig["direction"], sig["entry"], sig["exit_price"], pip)
+    await channel_post(bot, "channel_closed", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
+                       pips=fmt_pips(ref_pips, signed=True))
     for p in closed["participations"]:
         r = p["result"]
         await safe_send(bot, p["uid"], t("signal_result_dm", sid=sig["sid"], direction=DIRECTION_FA[p["direction"]],
                                          entry=fmt_price(p["entry_ref"]), exit_price=fmt_price(r["exit_price"]),
+                                         pips=fmt_pips(to_pips(r["price_move"], pip), signed=True),
                                          lot=fmt_lot(p["lot"]), net=fmt_pnl(r["net"])))
 
 async def notify_cancel(bot: Bot, sig: dict, uids: list):

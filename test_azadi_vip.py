@@ -724,7 +724,8 @@ class TextStandards(unittest.TestCase):
     def test_text_symbols_are_used_in_headings_and_highlights(self):
         self.assertIn("✦", self.gp.t("rules"))
         self.assertIn("◆", self.gp.t("rules", version=self.gp.CONSENT_VERSION))
-        self.assertIn("!", self.gp.t("channel_signal", sid="GP-001", valid_until="12:00"))
+        self.assertIn("!", self.gp.t("channel_signal", sid="GP-001", direction="x", levels="x", rr="1:2",
+                                     valid_until="12:00", valid_min=60, notes=""))
 
     def test_html_escaping_of_user_values(self):
         self.assertIn("&lt;b&gt;", self.gp.t("a_done") + self.gp.t("a_ask_note_exc", eid="<b>"))
@@ -743,9 +744,15 @@ class FakeBot:
         self.sent = []          # (kind, chat_id, text)
         self.markups = []
         self.docs = []
+        self.photos = []        # (chat_id, file_id)
 
     async def send_message(self, chat_id, text, parse_mode=None, reply_markup=None, disable_web_page_preview=None):
         self.sent.append(("msg", chat_id, text)); self.markups.append(reply_markup)
+        return NS(message_id=len(self.sent))
+
+    async def send_photo(self, chat_id, photo, caption="", parse_mode=None, reply_markup=None):
+        self.sent.append(("photo", chat_id, caption)); self.markups.append(reply_markup)
+        self.photos.append((chat_id, photo))
         return NS(message_id=len(self.sent))
 
     async def send_video(self, chat_id, fid, caption="", parse_mode=None, reply_markup=None):
@@ -873,7 +880,8 @@ class EndToEnd(BotBase):
 
         self.cmd(gp.cmd_closeday, OWNER, "/closeday 2654", ["2654"])
         self.assertTrue(any(gp.t("signal_result_dm", sid=sid, direction=gp.DIRECTION_FA["BUY"], entry="2650.00",
-                                 exit_price="2654.00", lot="0.10", net=gp.fmt_pnl(40)) == m for m in self.bot.texts(7)))
+                                 exit_price="2654.00", pips="+40", lot="0.10", net=gp.fmt_pnl(40)) == m
+                            for m in self.bot.texts(7)))
         self.cmd(gp.cmd_settle, OWNER, "/settle")
         inv = gp.storage.invoices.get({"uid": 7})
         self.assertEqual(inv["amount"], 8.0)                       # ۴۰ × ۲۰٪
@@ -1322,6 +1330,216 @@ class TextSymbols(unittest.TestCase):
         bad = set("→←⇒🔔✅❌⚠️📊💰📈📉🔥✔✖⭐❗▶◀▪▫◼◻◾◽")
         for k, v in list(gp.TEXTS.items()) + list(gp.BTN.items()):
             self.assertFalse(bad & set(v), k)
+
+
+# ══════════════════════════════════════════════════════════════════
+# قالب حرفه‌ای سیگنال: پیپ و ریوارد، ساخت مرحله‌ای، عکس
+# ══════════════════════════════════════════════════════════════════
+
+class PipsAndRewards(unittest.TestCase):
+    def test_metrics_for_buy(self):
+        m = E.signal_metrics("BUY", "2650.5", "2645", ["2655", "2660"], "0.1")
+        self.assertEqual(m["risk"], D("55.0"))
+        self.assertEqual([x["pips"] for x in m["targets"]], [D("45.0"), D("95.0")])
+        self.assertEqual([x["rr"] for x in m["targets"]], [D("0.8"), D("1.7")])
+        self.assertEqual(m["rr_last"], D("1.7"))
+
+    def test_metrics_for_sell_and_signed_pips(self):
+        m = E.signal_metrics("SELL", 2650, 2655, [2645, 2640], 0.1)
+        self.assertEqual((m["risk"], m["targets"][0]["pips"], m["targets"][1]["rr"]), (D("50.0"), D("50.0"), D("2.0")))
+        self.assertEqual(E.signed_pips("SELL", 2650, 2645, 0.1), D("50.0"))
+        self.assertEqual(E.signed_pips("BUY", 2650, 2649, 0.1), D("-10.0"))
+
+    def test_formatting(self):
+        gp = fresh()
+        self.assertEqual(gp.fmt_pips(D("45.0")), "45")
+        self.assertEqual(gp.fmt_pips(D("45.5")), "45.5")
+        self.assertEqual(gp.fmt_pips(D("45"), signed=True), "+45")
+        self.assertEqual(gp.fmt_pips(D("-10"), signed=True), "-10")
+        self.assertEqual((gp.fmt_rr(None), gp.fmt_rr(D("2.0")), gp.fmt_rr(D("1.7"))), ("—", "1:2", "1:1.7"))
+
+
+class SignalParserFriendly(unittest.TestCase):
+    def setUp(self):
+        self.gp = fresh()
+
+    def test_short_format(self):
+        d = self.gp.parse_signal_text("buy 2650.5\nsl 2645\ntp 2655 2660")
+        self.assertEqual((d["direction"], d["entry_low"], d["sl"], d["tps"]),
+                         ("BUY", D("2650.5"), D("2645"), [D("2655"), D("2660")]))
+
+    def test_old_format_still_works(self):
+        d = self.gp.parse_signal_text("/newsignal\nbuy\nentry: 2650.5\nsl: 2645\ntp: 2655, 2660\nvalid: 90\nnote: توضیح".split("\n", 1)[1])
+        self.assertEqual((d["valid_min"], d["notes"], len(d["tps"])), (90, "توضیح", 2))
+
+    def test_range_numbered_targets_and_hours(self):
+        d = self.gp.parse_signal_text("sell 2652-2650\nsl 2657\ntp1: 2645\ntp2: 2640\nvalid 2h")
+        self.assertEqual((d["entry_low"], d["entry_high"], d["tps"], d["valid_min"]),
+                         (D("2650"), D("2652"), [D("2645"), D("2640")], 120))
+
+    def test_persian_digits_and_bad_valid(self):
+        d = self.gp.parse_signal_text("خرید ۲۶۵۰\nsl ۲۶۴۰\ntp ۲۶۶۰\nvalid ۹۰")
+        self.assertEqual((d["entry_low"], d["valid_min"]), (D("2650"), 90))
+        with self.assertRaises(self.gp.GoldError):
+            self.gp.parse_signal_text("buy 2650\nsl 2640\ntp 2660\nvalid 0")
+
+
+class SignalCardsAndPhotos(BotBase):
+    def setUp(self):
+        super().setUp()
+        gp = self.gp
+        self.register_member(7)
+        self.click(OWNER, "adm:ap:7")
+        self.bot.sent.clear(); self.bot.markups.clear()
+
+    def photo_update(self, uid, caption=None, file_id="IMG"):
+        msg = NS(text=None, caption=caption, video=None, video_note=None, document=None,
+                 photo=[NS(file_id="small"), NS(file_id=file_id)])
+        return NS(effective_user=NS(id=uid, username=f"u{uid}", full_name=f"عضو {uid}"),
+                  effective_chat=NS(id=uid, type="private"), message=msg, callback_query=None,
+                  get_bot=lambda: self.bot)
+
+    def labels(self, markup):
+        rows = getattr(markup, "inline_keyboard", None)
+        if rows is None:  # سازگار با شبیه‌ساز تلگرام در تست‌ها
+            rows = markup if isinstance(markup, list) else markup.args[0]
+        return [b.text if hasattr(b, "text") else b.args[0] for row in rows for b in row]
+
+    def draft(self, text="/newsignal\nbuy 2650.5\nsl 2645\ntp 2655 2660"):
+        self.cmd(self.gp.cmd_newsignal, OWNER, text)
+        return self.gp.storage.signals.get({})
+
+    def test_channel_post_has_pips_and_reward_but_hides_prices(self):
+        gp = self.gp
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        post = self.bot.texts("-100123")[0]
+        for needle in ("55", "45", "95", "1:0.8", "1:1.7", "XAUUSD"):
+            self.assertIn(needle, post)
+        for hidden in ("2650", "2645", "2655", "2660"):
+            self.assertNotIn(hidden, post)
+
+    def test_channel_can_show_levels_when_enabled(self):
+        gp = self.gp
+        gp.set_setting("channel_show_levels", "true", OWNER) if hasattr(gp, "set_setting") else \
+            gp.storage.settings.upsert({"key": "main"}, {"values": {"channel_show_levels": True}})
+        gp._settings_cache.update(at=0.0, v=None)
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        post = self.bot.texts("-100123")[0]
+        self.assertIn("2650.50", post)
+        self.assertIn("2645.00", post)
+
+    def test_member_card_has_pips_rr_and_money_estimate(self):
+        gp = self.gp
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sig['sid']}"])
+        card = [m for m in self.bot.texts(7) if "2650.50" in m][0]
+        for needle in ("55 پیپ", "45 پیپ", "95 پیپ", "1:1.7", "0.10", "$55.00", "$95.00"):
+            self.assertIn(needle, card)
+        self.assertNotIn("نسخه", card)                       # نسخه‌ی ۱ نمایش داده نمی‌شود
+
+    def test_wizard_builds_draft_step_by_step(self):
+        gp = self.gp
+        self.click(OWNER, "adm:newsig")
+        self.click(OWNER, "adm:wd:BUY")
+        self.say(OWNER, "2650.5")
+        self.say(OWNER, "2655")                                # حد ضرر بالاتر از ورود برای خرید ⇒ خطا و ماندن در مرحله
+        self.assertTrue(any("حد ضرر" in m and "پایین‌تر" in m for m in self.bot.texts(OWNER)))
+        self.say(OWNER, "2645")
+        self.say(OWNER, "۲۶۵۵ 2660")
+        sig = gp.storage.signals.get({})
+        self.assertEqual((sig["status"], sig["direction"], sig["sl"], sig["tps"]), ("draft", "BUY", 2645.0, [2655.0, 2660.0]))
+        self.assertIsNone(gp.get_user(OWNER).get("awaiting"))
+        self.assertIn("1:1.7", self.bot.texts(OWNER)[-1])
+
+    def test_newsignal_without_text_opens_wizard(self):
+        self.cmd(self.gp.cmd_newsignal, OWNER, "/newsignal")
+        self.assertIn(self.gp.t("a_wiz_dir"), self.bot.texts(OWNER))
+
+    def test_photo_with_caption_creates_draft_with_image(self):
+        gp = self.gp
+        run(gp.on_newsignal_photo(self.photo_update(OWNER, "/newsignal\nbuy 2650.5\nsl 2645\ntp 2655"), self.ctx()))
+        sig = gp.storage.signals.get({})
+        self.assertEqual(sig["image_file_id"], "IMG")
+        self.assertEqual(self.bot.photos[-1], (OWNER, "IMG"))     # پیش‌نمایش با عکس برای ادمین
+
+    def test_photo_button_flow_and_text_while_waiting(self):
+        gp = self.gp
+        sig = self.draft()
+        self.click(OWNER, f"adm:sgi:{sig['sid']}")
+        self.say(OWNER, "متن به‌جای عکس")
+        self.assertIn(gp.t("err_photo_expected"), self.bot.texts(OWNER))
+        run(gp.on_other_media(self.photo_update(OWNER), self.ctx()))
+        self.assertEqual(gp.get_signal(sig["sid"])["image_file_id"], "IMG")
+        self.assertIsNone(gp.get_user(OWNER).get("awaiting"))
+
+    def test_non_owner_cannot_attach_photo(self):
+        gp = self.gp
+        run(gp.on_newsignal_photo(self.photo_update(7, "/newsignal\nbuy 2650\nsl 2640\ntp 2660"), self.ctx()))
+        self.assertEqual(gp.storage.signals.count({}), 0)
+
+    def test_image_goes_to_channel_and_member_unless_private(self):
+        gp = self.gp
+        run(gp.on_newsignal_photo(self.photo_update(OWNER, "/newsignal\nbuy 2650.5\nsl 2645\ntp 2655 2660"), self.ctx()))
+        sid = gp.storage.signals.get({})["sid"]
+        self.click(OWNER, f"adm:sgt:{sid}")                       # عکس فقط برای مشارکت‌کنندگان
+        self.assertFalse(gp.get_signal(sid)["image_public"])
+        self.click(OWNER, f"adm:pub:{sid}")
+        self.assertNotIn(("-100123", "IMG"), self.bot.photos)
+        self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sid}"])
+        self.assertIn((7, "IMG"), self.bot.photos)                # عضو عکس را کنار کارت می‌گیرد
+
+    def test_public_image_is_posted_in_channel(self):
+        gp = self.gp
+        run(gp.on_newsignal_photo(self.photo_update(OWNER, "/newsignal\nbuy 2650.5\nsl 2645\ntp 2655"), self.ctx()))
+        self.click(OWNER, f"adm:pub:{gp.storage.signals.get({})['sid']}")
+        self.assertIn(("-100123", "IMG"), self.bot.photos)
+
+    def test_edit_valid_note_and_remove_image(self):
+        gp = self.gp
+        run(gp.on_newsignal_photo(self.photo_update(OWNER, "/newsignal\nbuy 2650.5\nsl 2645\ntp 2655"), self.ctx()))
+        sid = gp.storage.signals.get({})["sid"]
+        self.click(OWNER, f"adm:sgv:{sid}"); self.say(OWNER, "2h")
+        self.click(OWNER, f"adm:sgn:{sid}"); self.say(OWNER, "حد ضرر رو جابه‌جا نکنید")
+        s = gp.get_signal(sid)
+        self.assertEqual((s["valid_min"], s["notes"]), (120, "حد ضرر رو جابه‌جا نکنید"))
+        self.click(OWNER, f"adm:sgn:{sid}"); self.say(OWNER, "0")
+        self.click(OWNER, f"adm:sgir:{sid}")
+        s = gp.get_signal(sid)
+        self.assertEqual((s["notes"], s["image_file_id"]), ("", None))
+
+    def test_published_signal_is_not_editable(self):
+        gp = self.gp
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        with self.assertRaises(gp.GoldError):
+            gp.update_draft(sig["sid"], OWNER, valid_min=30)
+
+    def test_drafts_are_listed_in_signals_panel(self):
+        sig = self.draft()
+        self.click(OWNER, "adm:sigs")
+        self.assertTrue(any(sig["sid"] in lb for lb in self.labels(self.bot.markups[-1])))
+
+    def test_result_dm_and_closing_post_show_pips(self):
+        gp = self.gp
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sig['sid']}"])
+        self.cmd(gp.cmd_closesignal, OWNER, f"/closesignal {sig['sid']} 2655", [sig["sid"], "2655"])
+        self.assertTrue(any("+45 پیپ" in m for m in self.bot.texts(7)))
+        self.assertTrue(any("+45 پیپ" in m and "بسته شد" in m for m in self.bot.texts("-100123")))
+
+    def test_revision_dm_carries_pips(self):
+        gp = self.gp
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sig['sid']}"])
+        self.cmd(gp.cmd_revise, OWNER, f"/revise {sig['sid']}\nsl 2646\ntp 2660 2670", [sig["sid"]])
+        dm = [m for m in self.bot.texts(7) if "نسخه 2" in m][-1]
+        self.assertIn("45 پیپ", dm)                           # حد ضرر تازه: 2650.5 − 2646 = 4.5 دلار = 45 پیپ
+        self.assertIn("1:", dm)
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

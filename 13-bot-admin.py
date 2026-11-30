@@ -144,20 +144,77 @@ def panel_user(viewer: int, u: dict):
     rows.append(_nav("adm:mem"))
     return user_card(u), kb(*rows)
 
+def signal_body(s: dict) -> Raw:
+    """بدنه‌ی کارت سیگنال برای ادمین: سطوح با پیپ، ریسک به ریوارد، مهلت دریافت و وضعیت عکس."""
+    if s["status"] == "draft":
+        valid = t("a_valid_draft", minutes=s["valid_min"])
+    else:
+        valid = t("a_valid_live", until=fmt_dt(s["valid_until"]))
+    image = t("a_image_none") if not s.get("image_file_id") else \
+        t("a_image_public" if s.get("image_public", True) else "a_image_private")
+    return Raw(t("a_signal_body", direction=DIRECTION_FA[s["direction"]], levels=levels_block(s),
+                 rr=fmt_rr(metrics_of(s)["rr_last"]), valid=valid, image=image, notes=_notes_block(s)))
+
+def draft_rows(s: dict) -> list:
+    """دکمه‌های پیش‌نویس: عکس، مهلت، توضیح، انتشار. فقط همین‌جا لازم است؛ بقیه‌ی کارها خودکار است."""
+    sid = s["sid"]
+    rows = []
+    if s.get("image_file_id"):
+        rows.append([(BTN["a_img_change"], f"adm:sgi:{sid}"), (BTN["a_img_remove"], f"adm:sgir:{sid}")])
+        rows.append([(BTN["a_img_pub_on"] if s.get("image_public", True) else BTN["a_img_pub_off"], f"adm:sgt:{sid}"),
+                     (BTN["a_preview"], f"adm:pv:{sid}")])
+    else:
+        rows.append([(BTN["a_img_add"], f"adm:sgi:{sid}")])
+    rows.append([(BTN["a_set_valid"].format(minutes=s["valid_min"]), f"adm:sgv:{sid}"), (BTN["a_set_note"], f"adm:sgn:{sid}")])
+    rows.append([(BTN["a_publish"], f"adm:pub:{sid}"), (BTN["a_discard"], f"adm:drop:{sid}")])
+    return rows
+
+def draft_card(s: dict):
+    return t("a_signal_draft", sid=s["sid"], body=signal_body(s)), kb(*draft_rows(s), _nav("adm:sigs"))
+
+async def send_draft_card(bot: Bot, uid: int, s: dict):
+    """پیش‌نمایش پیش‌نویس (با عکس، اگر دارد) همراه دکمه‌های ویرایش و انتشار."""
+    text, markup = draft_card(need_signal(s["sid"]))
+    await send_card(bot, uid, text, markup, photo=s.get("image_file_id"))
+
+async def refresh_draft(update: Update, bot: Bot, uid: int, s: dict):
+    """کارت پیش‌نویس را سر جایش به‌روز می‌کند؛ اگر نوع پیام (عکس‌دار/بی‌عکس) فرق کرد کارت تازه می‌فرستد."""
+    s = need_signal(s["sid"])
+    text, markup = draft_card(s)
+    q, msg = update.callback_query, getattr(update.callback_query, "message", None)
+    if msg is not None:
+        has_photo = bool(getattr(msg, "photo", None))
+        try:
+            if has_photo and s.get("image_file_id"):
+                await q.edit_message_caption(caption=text, parse_mode=ParseMode.HTML, reply_markup=markup)
+                return
+            if not has_photo and not s.get("image_file_id"):
+                await q.edit_message_text(text, parse_mode=ParseMode.HTML, reply_markup=markup)
+                return
+        except BadRequest as e:
+            if "not modified" in str(e).lower():
+                return
+        except TelegramError:
+            pass
+        try:
+            await msg.delete()
+        except TelegramError:
+            pass
+    await send_card(bot, uid, text, markup, photo=s.get("image_file_id"))
+
 def panel_signal(sid: str):
     s = need_signal(sid)
+    if s["status"] == "draft":
+        return draft_card(s)
     count = storage.participations.count({"signal_id": sid, "status": "active"})
     book_closed = bool(s.get("day")) and _book_closed(s["day"])
     extra = t("a_signal_exit_line", price=fmt_price(s["exit_price"])) if s.get("exit_price") else ""
     if s["status"] in ("published", "closed") and book_closed:
         extra += t("a_signal_day_closed_line")
-    text = t("a_signal_detail", sid=sid, version=s.get("version", 1), status=SIGNAL_FA[s["status"]],
-             direction=DIRECTION_FA[s["direction"]], entry=_entry_text(s), sl=fmt_price(s["sl"]),
-             tps=_tps_text(s["tps"]), count=count, extra=Raw(extra))
+    text = t("a_signal_detail", sid=sid, version=_version_tag(s), status=SIGNAL_FA[s["status"]],
+             body=signal_body(s), count=count, extra=Raw(extra))
     rows = []
-    if s["status"] == "draft":
-        rows.append([(BTN["a_publish"], f"adm:pub:{sid}"), (BTN["a_discard"], f"adm:drop:{sid}")])
-    elif s["status"] == "published":
+    if s["status"] == "published":
         rows.append([(BTN["a_close_sig"], f"adm:sgc:{sid}")])
         rows.append([(BTN["a_parts"], f"adm:sgp:{sid}"), (BTN["a_cancel_sig"], f"adm:sgx:{sid}")])
     elif s["status"] == "closed":
@@ -385,14 +442,36 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 
     # ── عملیات مالک: سیگنال‌ها ──
     if act == "sigs":
-        sigs = signals_of_day(trading_day())
+        sigs = draft_signals() + signals_of_day(trading_day())        # پیش‌نویس‌های منتشرنشده بالای فهرست
         rows = [[(t("a_signal_btn", sid=s["sid"], direction=DIRECTION_FA[s["direction"]],
                     status=SIGNAL_FA[s["status"]]).replace("&amp;", "&"), f"adm:sg:{s['sid']}")] for s in sigs[:15]]
-        rows.append([(BTN["a_new_signal"], "adm:newsig")])
+        rows.insert(0, [(BTN["a_new_signal"], "adm:newsig")])
         text = t("a_signals_title", day=trading_day(), count=len(sigs)) if sigs else t("a_signals_none")
         return await show(update, text, kb(*rows, _nav()))
-    if act == "newsig":
-        return await show(update, t("a_signal_help"), kb(_nav("adm:sigs")))
+    if act == "newsig":                                              # ساخت مرحله‌ای با دکمه
+        set_awaiting(uid, None)
+        return await show(update, t("a_wiz_dir"), kb([(BTN["a_buy"], "adm:wd:BUY"), (BTN["a_sell"], "adm:wd:SELL")],
+                                                     [(BTN["a_quick"], "adm:quick")], _nav("adm:sigs")))
+    if act == "quick":
+        return await show(update, t("a_signal_help", default=cfg()["signal_valid_min"]), kb(_nav("adm:newsig")))
+    if act == "wd" and p[1] in ("BUY", "SELL"):
+        set_awaiting(uid, {"type": "a_wiz", "step": "entry", "dir": p[1]})
+        return await show(update, t("a_wiz_entry", direction=DIRECTION_FA[p[1]]), _cancel_kb())
+    if act in ("sgi", "sgv", "sgn"):                                 # ویرایش پیش‌نویس: عکس / مهلت / توضیح
+        s = need_signal(p[1])
+        if s["status"] != "draft":
+            raise GoldError("err_bad_state", detail="فقط پیش‌نویس قابل ویرایش است")
+        typ, ask = {"sgi": ("a_sig_photo", "a_ask_sig_photo"), "sgv": ("a_sig_valid", "a_ask_sig_valid"),
+                    "sgn": ("a_sig_note", "a_ask_sig_note")}[act]
+        set_awaiting(uid, {"type": typ, "sid": p[1]})
+        return await safe_send(bot, uid, t(ask), _cancel_kb())
+    if act == "sgir":
+        return await refresh_draft(update, bot, uid, update_draft(p[1], uid, clear_image=True))
+    if act == "sgt":
+        s = need_signal(p[1])
+        return await refresh_draft(update, bot, uid, update_draft(p[1], uid, image_public=not s.get("image_public", True)))
+    if act == "pv":
+        return await send_draft_card(bot, uid, need_signal(p[1]))
     if act == "sg":
         return await show(update, *panel_signal(p[1]))
     if act == "sgp":
@@ -477,6 +556,72 @@ async def handle_admin_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, 
         set_awaiting(uid, aw)
         await safe_send(bot, uid, e.text, _cancel_kb())
 
+async def _wizard_step(bot: Bot, uid: int, aw: dict, text: str):
+    """ساخت مرحله‌ای: ورود ← حد ضرر ← اهداف. هر مرحله بلافاصله اعتبارسنجی می‌شود و در صورت خطا همان‌جا می‌ماند."""
+    direction, step, nums = aw["dir"], aw["step"], _nums_of(text)
+    dfa = DIRECTION_FA[direction]
+    if step == "entry":
+        if not 1 <= len(nums) <= 2:
+            raise GoldError("err_signal_format", detail="ورود: یک قیمت یا یک محدوده؛ مثلاً 2650.5 یا 2650-2652")
+        lo, hi = min(nums), max(nums)
+        ref = entry_ref(lo, hi)
+        example = ref - 5 if direction == "BUY" else ref + 5
+        set_awaiting(uid, {"type": "a_wiz", "step": "sl", "dir": direction, "lo": float(lo), "hi": float(hi)})
+        return await safe_send(bot, uid, t("a_wiz_sl", direction=dfa, entry=_entry_text(
+            {"entry_low": lo, "entry_high": hi, "entry": ref}), example=fmt_price(example)), _cancel_kb())
+    lo, hi = D(aw["lo"]), D(aw["hi"])
+    ref = entry_ref(lo, hi)
+    entry_txt = _entry_text({"entry_low": lo, "entry_high": hi, "entry": ref})
+    if step == "sl":
+        if len(nums) != 1:
+            raise GoldError("err_signal_format", detail="حد ضرر باید یک قیمت باشد")
+        bad = validate_levels(direction, ref, nums[0], [])
+        if bad:
+            raise GoldError("err_signal_levels", detail=bad)
+        example = ref + 5 if direction == "BUY" else ref - 5
+        set_awaiting(uid, {**aw, "step": "tp", "sl": float(nums[0])})
+        return await safe_send(bot, uid, t("a_wiz_tp", direction=dfa, entry=entry_txt, sl=fmt_price(nums[0]),
+                                           example=f"{fmt_price(example)} {fmt_price(example + (5 if direction == 'BUY' else -5))}"),
+                               _cancel_kb())
+    if not nums:
+        raise GoldError("err_signal_format", detail="حداقل یک هدف لازم است")
+    sig = create_signal(uid, {"direction": direction, "entry_low": lo, "entry_high": hi, "sl": D(aw["sl"]), "tps": nums})
+    await send_draft_card(bot, uid, sig)
+
+async def handle_signal_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, aw: dict):
+    """عکس ارسالی ادمین برای پیش‌نویس (دکمه‌ی «افزودن عکس»)."""
+    uid, m = u["uid"], update.message
+    if not can(uid, "*"):
+        return
+    if not getattr(m, "photo", None):
+        return await safe_send(ctx.bot, uid, t("err_photo_expected"), _cancel_kb())
+    try:
+        sig = update_draft(aw["sid"], uid, image_file_id=m.photo[-1].file_id)
+    except GoldError as e:
+        set_awaiting(uid, None)
+        return await safe_send(ctx.bot, uid, e.text)
+    set_awaiting(uid, None)
+    await send_draft_card(ctx.bot, uid, sig)
+
+async def on_newsignal_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """عکس با کپشن /newsignal …  ⇒ ساخت پیش‌نویس همراه عکس در یک پیام."""
+    if not is_private(update) or not update.message or not getattr(update.message, "photo", None):
+        return
+    uid = update.effective_user.id
+    if not can(uid, "*"):
+        return await safe_send(ctx.bot, uid, t("no_permission"))
+    parts = (update.message.caption or "").split(None, 1)
+    try:
+        data = parse_signal_text(parts[1] if len(parts) > 1 else "")
+        data["image_file_id"] = update.message.photo[-1].file_id
+        sig = create_signal(uid, data)
+    except GoldError as e:
+        return await safe_send(ctx.bot, uid, e.text)
+    except Exception:
+        log.exception("خطا در ساخت سیگنال با عکس")
+        return await safe_send(ctx.bot, uid, t("err_generic"))
+    await send_draft_card(ctx.bot, uid, sig)
+
 async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
     set_awaiting(uid, None)
     if typ == "a_reject":
@@ -498,6 +643,18 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
                                kb(_nav("adm:cases")))
     if not can(uid, "*") and typ not in ("a_find", "a_user_act"):
         return await safe_send(bot, uid, t("no_permission"))
+    if typ == "a_wiz":
+        return await _wizard_step(bot, uid, aw, text)
+    if typ == "a_sig_valid":
+        ch = parse_signal_text(f"valid {text}", partial=True)
+        return await send_draft_card(bot, uid, update_draft(aw["sid"], uid, valid_min=ch["valid_min"]))
+    if typ == "a_sig_note":
+        note = "" if text.strip() == "0" else text.strip()
+        if len(note) > 400:
+            raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
+        return await send_draft_card(bot, uid, update_draft(aw["sid"], uid, notes=note))
+    if typ == "a_sig_photo":
+        raise GoldError("err_photo_expected")
     if typ == "a_close":
         res = close_signal(aw["sid"], text, "اصلاح نتیجه" if aw.get("correction") else "manual", uid,
                            correction=bool(aw.get("correction")))
@@ -556,7 +713,7 @@ async def cmd_user(update, ctx, uid):
 
 @admin_cmd("*")
 async def cmd_signalhelp(update, ctx, uid):
-    await safe_send(ctx.bot, uid, t("a_signal_help"))
+    await safe_send(ctx.bot, uid, t("a_signal_help", default=cfg()["signal_valid_min"]))
 
 @admin_cmd("*")
 async def cmd_settings(update, ctx, uid):
@@ -654,13 +811,13 @@ async def cmd_unsuspend(update, ctx, uid):
 # ══════════════════════════════════════════════════════════════════════
 @admin_cmd("*")
 async def cmd_newsignal(update, ctx, uid):
+    if not _body(update).strip():
+        set_awaiting(uid, None)
+        return await safe_send(ctx.bot, uid, t("a_wiz_dir"), kb(
+            [(BTN["a_buy"], "adm:wd:BUY"), (BTN["a_sell"], "adm:wd:SELL")], [(BTN["a_quick"], "adm:quick")]))
     data = parse_signal_text(_body(update))
     sig = create_signal(uid, data)
-    notes = f"\nتوضیحات: {sig['notes']}" if sig["notes"] else ""
-    await safe_send(ctx.bot, uid, t("a_signal_draft", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
-                                    entry=_entry_text(sig), sl=fmt_price(sig["sl"]), tps=_tps_text(sig["tps"]),
-                                    valid=sig["valid_min"], notes=notes),
-                    kb([(BTN["a_publish"], f"adm:pub:{sig['sid']}"), (BTN["a_discard"], f"adm:drop:{sig['sid']}")]))
+    await send_draft_card(ctx.bot, uid, sig)
 
 @admin_cmd("*", "/revise شناسه ‏و خطوط تغییرات", 1)
 async def cmd_revise(update, ctx, uid):

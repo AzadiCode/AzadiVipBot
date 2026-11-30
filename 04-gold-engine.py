@@ -91,6 +91,38 @@ def validate_levels(direction: str, entry, sl, tps):
     return None
 
 
+# ── پیپ و ریوارد (نمایشی؛ در محاسبه‌ی مالی دخالتی ندارد) ───────────────
+def _q1(x) -> Decimal:
+    return _D(x).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+
+
+def to_pips(price_move, pip_size) -> Decimal:
+    """حرکت قیمت (قیمت) به پیپ، با یک رقم اعشار."""
+    return _q1(_D(price_move) / _D(pip_size))
+
+
+def signal_metrics(direction: str, entry, sl, tps, pip_size) -> dict:
+    """
+    فاصله‌ها به پیپ و نسبت ریسک به ریوارد برای هر هدف (نسبت به قیمت ورود مرجع).
+    خروجی: {risk, targets: [{price, pips, rr}], rr_last}  — rr = ریوارد ÷ ریسک (None اگر ریسک صفر).
+    """
+    entry = _D(entry)
+    risk_move = abs(entry - _D(sl))
+    risk = to_pips(risk_move, pip_size)
+    targets = []
+    for tp in tps:
+        move = abs(_D(tp) - entry)
+        rr = (move / risk_move).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP) if risk_move else None
+        targets.append({"price": _D(tp), "pips": to_pips(move, pip_size), "rr": rr})
+    return {"risk": risk, "targets": targets, "rr_last": targets[-1]["rr"] if targets else None}
+
+
+def signed_pips(direction: str, entry, price, pip_size) -> Decimal:
+    """پیپ با علامت: مثبت یعنی به نفع جهت سیگنال."""
+    sign = Decimal(1) if direction == "BUY" else Decimal(-1)
+    return to_pips((_D(price) - _D(entry)) * sign, pip_size)
+
+
 # ── نتیجه هر مشارکت (بخش ۱۰) ────────────────────────────────────────────
 def trade_result(direction: str, entry, exit_price, lot, contract_size, cost_per_lot) -> dict:
     sign = Decimal(1) if direction == "BUY" else Decimal(-1)

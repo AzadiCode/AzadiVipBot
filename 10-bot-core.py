@@ -45,6 +45,20 @@ async def safe_send(bot: Bot, chat_id, text: str, markup=None):
             return None
     return None
 
+async def send_card(bot: Bot, chat_id, text: str, markup=None, photo: Optional[str] = None):
+    """
+    پیام همراه با عکس اختیاری. کپشن تلگرام حداکثر ۱۰۲۴ نویسه است؛ متن بلندتر جدا از عکس می‌آید
+    و اگر ارسال عکس خطا بدهد، متن بدون عکس فرستاده می‌شود (مشارکت یا انتشار هرگز گیر نمی‌کند).
+    """
+    if photo:
+        try:
+            if len(text) <= 1000:
+                return await bot.send_photo(chat_id, photo, caption=text, parse_mode=ParseMode.HTML, reply_markup=markup)
+            await bot.send_photo(chat_id, photo)
+        except TelegramError as e:
+            log.warning(f"ارسال عکس به {chat_id}: {e}")
+    return await safe_send(bot, chat_id, text, markup)
+
 async def show(update: Update, text: str, markup=None):
     """در پاسخ به دکمه، پیام فعلی را ویرایش می‌کند؛ در غیر این صورت پیام جدید می‌فرستد."""
     q = update.callback_query
@@ -263,11 +277,13 @@ async def on_video(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         await safe_send(ctx.bot, tu.id, t("hint_menu"), main_menu_kb() if u["validation"] == "approved" else None)
 
 async def on_other_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-    """تصویر/فایل: فقط به‌عنوان مدرک گزارش مشکل پذیرفته می‌شود."""
+    """تصویر/فایل: مدرک گزارش مشکل (اعضا) یا عکس پیش‌نویس سیگنال (مالک)."""
     if not is_private(update) or not update.message:
         return
     u = ensure_user(update.effective_user.id)
     m = update.message
+    if u.get("awaiting") and u["awaiting"].get("type") == "a_sig_photo":
+        return await handle_signal_photo(update, ctx, u, u["awaiting"])
     if u.get("awaiting") and u["awaiting"].get("type") == "exc_evidence":
         fid = m.photo[-1].file_id if m.photo else (m.document.file_id if m.document else None)
         if fid:

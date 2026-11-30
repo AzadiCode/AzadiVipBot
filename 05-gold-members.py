@@ -109,6 +109,13 @@ def fmt_dt(value) -> str:
     dt = parse_iso(value) if isinstance(value, str) else value
     return dt.astimezone(ZoneInfo(cfg()["timezone"])).strftime("%Y-%m-%d %H:%M")
 
+def fmt_time(value) -> str:
+    """فقط ساعت و دقیقه به وقت منطقه‌ی زمانی تنظیم‌شده (برای پست کانال)."""
+    if not value:
+        return "—"
+    dt = parse_iso(value) if isinstance(value, str) else value
+    return dt.astimezone(ZoneInfo(cfg()["timezone"])).strftime("%H:%M")
+
 def fmt_money(x) -> str:
     v = q2(x)
     return f"-${abs(v):,.2f}" if v < 0 else f"${v:,.2f}"
@@ -124,6 +131,25 @@ def fmt_price(x) -> str:
 
 def fmt_lot(x) -> str:
     return f"{D(x):.2f}"
+
+def fmt_pips(x, signed: bool = False) -> str:
+    """پیپ: بدون اعشار اگر گرد باشد (45)، وگرنه یک رقم (45.5)؛ signed ⇒ علامت + / − هم نشان داده می‌شود."""
+    v = D(x).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+    body = f"{abs(v):f}"
+    if body.endswith(".0"):
+        body = body[:-2]
+    if v > 0 and signed:
+        return f"+{body}"
+    return f"-{body}" if v < 0 else body
+
+def fmt_rr(x) -> str:
+    """نسبت ریسک به ریوارد به شکل 1:2 یا 1:1.7؛ نامشخص ⇒ —"""
+    if x is None:
+        return "—"
+    body = f"{D(x).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):f}"
+    if body.endswith(".0"):
+        body = body[:-2]
+    return f"1:{body}"
 
 def fmt_pct(x) -> str:
     if x is None:

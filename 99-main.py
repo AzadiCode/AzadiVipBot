@@ -91,6 +91,8 @@ def build_application() -> Application:
     app.add_handler(CallbackQueryHandler(on_callback))
     private = filters.ChatType.PRIVATE
     app.add_handler(MessageHandler(private & (filters.VIDEO | filters.VIDEO_NOTE), on_video))
+    app.add_handler(MessageHandler(private & filters.PHOTO & filters.CaptionRegex(r"^/newsignal(?:@\w+)?(?:\s|$)"),
+                                   on_newsignal_photo))                 # عکس + کپشن /newsignal ⇒ پیش‌نویس با عکس
     app.add_handler(MessageHandler(private & (filters.PHOTO | filters.Document.ALL), on_other_media))
     app.add_handler(MessageHandler(private & filters.TEXT & ~filters.COMMAND, on_message))
     app.add_error_handler(_on_error)
