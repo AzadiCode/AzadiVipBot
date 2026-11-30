@@ -83,13 +83,18 @@ BTN = {
     "req_balance": "به‌روزرسانی موجودی",
     "pay_claim": "اعلام پرداخت",
     # پنل مدیریت
-    "a_dashboard": "داشبورد",
-    "a_queue": "صف اعتبارسنجی",
-    "a_signals": "سیگنال‌های امروز",
-    "a_day": "عملکرد روزانه",
-    "a_invoices": "صورت‌حساب‌های باز",
-    "a_cases": "درخواست‌ها و استثناها",
-    "a_help": "راهنمای دستورها",
+    "a_home": "پنل مدیریت",
+    "a_back": "بازگشت",
+    "a_cancel": "انصراف",
+    "a_queue": "صف عضویت",
+    "a_cases": "درخواست‌ها و گزارش‌ها",
+    "a_signals": "سیگنال‌ها",
+    "a_day": "روز و تسویه",
+    "a_members": "اعضا",
+    "a_invoices": "صورت‌حساب‌ها",
+    "a_reports": "گزارش‌ها و سیستم",
+    "a_help": "راهنما",
+    "a_cmds": "فهرست کامل دستورها",
     "a_approve": "تأیید عضویت",
     "a_reject": "رد عضویت",
     "a_recheck": "درخواست ویدئوی مجدد",
@@ -101,11 +106,33 @@ BTN = {
     "a_evidence": "درخواست مدرک",
     "a_warn": "ثبت اخطار",
     "a_restrict": "محدودکردن مشارکت",
+    "a_unrestrict": "رفع محدودیت",
     "a_suspend": "تعلیق عضویت",
+    "a_unsuspend": "رفع تعلیق",
+    "a_history": "سوابق عضو",
+    "a_find": "جستجو با شناسه",
     "a_paid": "ثبت پرداخت",
-    "a_reports": "گزارش‌ها",
+    "a_new_signal": "ساخت سیگنال جدید",
+    "a_close_sig": "بستن با قیمت خروج",
+    "a_correct_sig": "اصلاح نتیجه",
+    "a_cancel_sig": "لغو سیگنال",
+    "a_parts": "مشارکت‌کنندگان",
+    "a_sig_report": "کارنامه سیگنال",
+    "a_close_day": "بستن سیگنال‌های باز",
+    "a_settle": "تسویه روز",
+    "a_settle_yes": "تأیید و تسویه",
+    "a_export": "خروجی CSV",
     "a_report7": "عملکرد ۷ روز اخیر",
-    "a_members": "فهرست اعضا",
+    "a_report30": "عملکرد ۳۰ روز اخیر",
+    "a_settings": "تنظیمات",
+    "a_ledger": "راستی‌آزمایی دفترکل",
+    "a_audit": "سابقه مدیریتی",
+    "a_m_approved": "فعال",
+    "a_m_pending": "در انتظار",
+    "a_m_resubmit": "نیازمند ویدئو",
+    "a_m_suspended": "تعلیق‌شده",
+    "a_m_rejected": "ردشده",
+    "a_m_all": "همه",
 }
 
 # رنگ دکمه‌ها (فقط همین سه رنگ را تلگرام پشتیبانی می‌کند؛ دکمه‌ی بدون رنگ = پیش‌فرض/خاکستری).
@@ -114,15 +141,15 @@ BTN = {
 BTN_STYLE = {
     "start_reg": "success", "resume_reg": "success", "accept": "success", "get_signal": "success",
     "pay_claim": "success", "a_approve": "success", "a_publish": "success", "a_paid": "success", "a_yes": "success",
+    "a_settle_yes": "success",
     "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger",
-    "a_discard": "danger", "a_no": "danger",
+    "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger",
     "rules": "primary", "view_receipt": "primary", "signals_menu": "primary", "performance_menu": "primary",
     "help_menu": "primary", "archive": "primary", "report": "primary", "invoice": "primary",
     "send_video": "primary", "recheck": "primary", "account": "primary", "active_signals": "primary",
     "support": "primary", "report_issue": "primary", "req_lot": "primary", "req_balance": "primary",
-    "a_dashboard": "primary", "a_queue": "primary", "a_signals": "primary", "a_day": "primary",
-    "a_invoices": "primary", "a_cases": "primary", "a_reports": "primary", "a_report7": "primary",
-    "a_members": "primary", "a_video": "primary", "a_recheck": "primary", "a_evidence": "primary",
+    "a_recheck": "primary", "a_evidence": "primary", "a_new_signal": "primary", "a_close_sig": "primary",
+    "a_settle": "primary", "a_close_day": "primary",
 }
 # متن دکمه‌ها عمداً بدون پیشوند تزئینی نگه داشته می‌شود؛ نشانه‌های متنی در بدنه پیام‌ها
 # و فقط برای عنوان، وضعیت یا نکته مهم استفاده می‌شوند.
@@ -382,8 +409,37 @@ TEXTS = {
     "err_exception_unknown": "گزارش موردنظر پیدا نشد.",
 
     # پنل مدیریت
-    "a_menu": "<b>✦ پنل مدیریت Azadi Vip</b>\n\nسطح دسترسی: {role}\n\nاز گزینه‌ها یا دستورهای مدیریتی برای ادامه استفاده کن.",
+    "a_menu": (
+        "<b>✦ پنل مدیریت Azadi Vip</b>\n"
+        "{role}  |  روز معاملاتی {day}\n\n"
+        "<b>وضعیت امروز</b>\n"
+        "سیگنال فعال: {open_signals}  |  مشارکت: {today_parts}  |  عضو فعال: {active}\n\n"
+        "<b>◆ نیازمند اقدام</b>\n{todo}"
+    ),
+    "a_role_owner": "مالک",
+    "a_role_reviewer": "بازبین",
+    "a_todo_none": "✓ مورد معوقه‌ای وجود نداره.",
+    "a_todo_queue": "• پرونده در صف عضویت: {n}",
+    "a_todo_cases": "• درخواست و گزارش باز: {n}",
+    "a_todo_invoices": "• صورت‌حساب باز: {n}  ({sum})",
+    "a_todo_overdue": "! سررسیدگذشته: {n}  ({sum})",
+    "a_todo_days": "• روز تسویه‌نشده: {n}",
     "a_help": (
+        "<b>✦ راهنمای پنل</b>\n\n"
+        "بیشتر کارها با دکمه‌ها انجام می‌شن: تأیید عضو، انتشار و بستن سیگنال، تسویه، ثبت پرداخت و مدیریت اعضا.\n\n"
+        "<b>◆ روال روزانه</b>\n"
+        "• «سیگنال‌ها»: ساخت و انتشار، بعد بستن با قیمت خروج\n"
+        "• «روز و تسویه»: بستن سیگنال‌های باز > تسویه\n"
+        "• «صورت‌حساب‌ها»: ثبت پرداخت\n\n"
+        "<b>◆ دستورهای تایپی (برای کارهای دقیق)</b>\n"
+        "/newsignal — ساخت سیگنال (قالب: /signalhelp)\n"
+        "/revise شناسه — اصلاح سیگنال\n"
+        "/user شناسه — پرونده عضو\n"
+        "/setbalance ‏· /setlot ‏· /setfee شناسه مقدار\n"
+        "/report [از] [تا] — گزارش بازه\n"
+        "/set کلید مقدار — تغییر تنظیمات"
+    ),
+    "a_commands": (
         "<b>✦ راهنمای مدیریت</b>\n\n"
         "<b>◆ کاربران و عضویت</b>\n"
         "/user شناسه — مشاهده پروفایل\n"
@@ -432,13 +488,6 @@ TEXTS = {
         "— ورود: یک قیمت یا محدوده؛ قیمت مرجع، میانه محدوده است\n"
         "— اعتبار: بر حسب دقیقه و حداکثر تا پایان روز معاملاتی"
     ),
-    "a_dashboard": (
-        "<b>✦ داشبورد | {day}</b>\n\n"
-        "<b>اعضا</b>\nفعال: {active}  |  در انتظار: {pending}\nنیازمند ویدئو: {resubmit}  |  تعلیق‌شده: {suspended}  |  ردشده: {rejected}\n\n"
-        "<b>سیگنال‌ها</b>\nفعال: {open_signals}  |  مشارکت امروز: {today_parts}\n\n"
-        "<b>تسویه</b>\nروزهای باز: {unsettled_days}\nدر انتظار پرداخت: {inv_pending} ({inv_pending_sum})\nسررسیدگذشته: {inv_overdue} ({inv_overdue_sum})\n\n"
-        "<b>موارد نیازمند پیگیری</b>\nدرخواست‌ها: {requests}  |  گزارش‌ها: {exceptions}"
-    ),
     "a_new_submission": (
         "<b>✦ درخواست عضویت جدید</b>\n\n"
         "کاربر: {name}  |  شناسه: <code>{uid}</code>\n"
@@ -463,9 +512,11 @@ TEXTS = {
     "a_approved_ok": "✓ عضویت کاربر {uid} تأیید شد.\nگروه: {group}  |  کارمزد: {pct}  |  لات ثابت: {lot}",
     "a_rejected_ok": "عضویت کاربر {uid} رد شد.",
     "a_recheck_ok": "✓ درخواست ویدئوی جدید برای کاربر {uid} ثبت شد.\nمهلت ارسال: {deadline}",
-    "a_queue_title": "<b>✦ صف بررسی عضویت</b>\n\nبرای بازکردن پرونده، کاربر موردنظر رو انتخاب کن.",
+    "a_queue_title": "<b>✦ صف عضویت</b>  ({count})\n\nبرای بازکردن پرونده، کاربر موردنظر رو انتخاب کن.",
     "a_queue_empty": "در حال حاضر پرونده‌ای در انتظار بررسی نیست.",
-    "a_queue_item": "{name}  |  شناسه {uid}\n{kind}  |  {at}",
+    "a_queue_item": "{name}  |  {kind}",
+    "a_kind_initial": "عضو جدید",
+    "a_kind_recheck": "بررسی مجدد",
     "a_signal_draft": "<b>✦ پیش‌نویس سیگنال {sid}</b>\n\nجهت: {direction}\nورود: {entry}\nحد ضرر: {sl}\nاهداف: {tps}\nاعتبار: {valid} دقیقه{notes}\n\nاگر جزئیات درسته، برای انتشار در کانال اقدام کن.",
     "a_signal_published": "✓ سیگنال {sid} در کانال منتشر شد.\nاعتبار تا: {valid_until}",
     "a_signal_publish_failed": "! سیگنال {sid} ثبت شد، اما ارسال به کانال انجام نشد.\nجزئیات خطا: {detail}",
@@ -503,6 +554,46 @@ TEXTS = {
     "a_exception_card": "<b>◆ گزارش مشکل {eid}</b>\n\nکاربر: {name} ({uid})\nموضوع: {kind}\nسیگنال: {sid}\nمهلت رسیدگی: {deadline}\nوضعیت: {status}\n\n{text}",
     "a_request_done": "درخواست {rid}: {result}.",
     "a_exception_done": "گزارش {eid} به‌روزرسانی شد. وضعیت: {status}",
+    # ── صفحه‌های تازه‌ی پنل ──
+    "a_signals_title": "<b>✦ سیگنال‌های روز {day}</b>  ({count})\n\nبرای مدیریت هر سیگنال، آن را انتخاب کن.",
+    "a_signal_btn": "{sid}  |  {direction}  |  {status}",
+    "a_signal_detail": (
+        "<b>✦ سیگنال {sid}</b>  |  نسخه {version}\n\n"
+        "وضعیت: {status}\nجهت: {direction}\nورود: {entry}\nحد ضرر: {sl}\nاهداف: {tps}\n"
+        "مشارکت فعال: {count}{extra}"
+    ),
+    "a_signal_exit_line": "\nقیمت خروج: {price}",
+    "a_signal_day_closed_line": "\n! دفتر این روز بسته شده و نتیجه دیگه قابل تغییر نیست.",
+    "a_ask_close_price": "قیمت خروج سیگنال {sid} رو بفرست (مثلاً 2654.5).\nنتیجه برای همه‌ی مشارکت‌کنندگان محاسبه و ارسال می‌شه.\nبرای انصراف، /cancel رو بفرست.",
+    "a_ask_correct_price": "قیمت خروج جدید برای اصلاح نتیجه‌ی {sid} رو بفرست.\nنتیجه‌ی مشارکت‌ها دوباره محاسبه می‌شه.\nبرای انصراف، /cancel رو بفرست.",
+    "a_ask_cancel_reason": "علت لغو سیگنال {sid} رو بنویس. مشارکت‌های فعال از محاسبات روز حذف می‌شن.\nبرای انصراف، /cancel رو بفرست.",
+    "a_ask_closeday_price": "قیمت خروج مرجع برای بستن {count} سیگنال بازِ روز {day} رو بفرست.\nبرای انصراف، /cancel رو بفرست.",
+    "a_day_hint_open": "\n\n! {count} سیگنال هنوز بازه. اول اون‌ها رو ببند.",
+    "a_day_hint_ready": "\n\n✓ همه‌ی سیگنال‌ها نتیجه دارن؛ می‌تونی تسویه کنی.",
+    "a_day_hint_closed": "\n\nدفتر این روز بسته شده.",
+    "a_settle_confirm": (
+        "<b>◆ تسویه روز {day}</b>\n\n"
+        "{users} عضو  |  مجموع کارمزد مجموعه: {fees}\n\n"
+        "بعد از تسویه، صورت‌حساب‌ها صادر و دفتر روز بسته می‌شه. این کار قابل برگشت نیست."
+    ),
+    "a_members_menu": (
+        "<b>✦ اعضا</b>\n\n"
+        "فعال: {active}  |  در انتظار: {pending}  |  نیازمند ویدئو: {resubmit}\n"
+        "تعلیق‌شده: {suspended}  |  ردشده: {rejected}\n\n"
+        "وضعیت موردنظر رو انتخاب کن یا با شناسه جستجو کن."
+    ),
+    "a_members_pick": "<b>✦ اعضا  |  {label}</b>  ({count})\n\nبرای دیدن پرونده، عضو موردنظر رو انتخاب کن.{more}",
+    "a_members_more": "\n\nفقط {shown} مورد اول نمایش داده شد؛ برای بقیه از جستجو با شناسه استفاده کن.",
+    "a_member_btn": "{name}  |  {status}",
+    "a_ask_find": "شناسه‌ی عددی عضو رو بفرست.\nبرای انصراف، /cancel رو بفرست.",
+    "a_ask_user_reason": "علت «{action}» برای کاربر {uid} رو بنویس. این متن برای خود کاربر ارسال می‌شه.\nبرای انصراف، /cancel رو بفرست.",
+    "a_cases_pick": "<b>✦ درخواست‌ها و گزارش‌ها</b>  ({count})\n\nبرای بررسی، موردنظر رو انتخاب کن.",
+    "a_case_req_btn": "{kind}  |  {name}",
+    "a_case_exc_btn": "{kind}  |  {name}",
+    "a_invoices_pick": "<b>✦ صورت‌حساب‌های باز</b>  ({count})\n\n{lines}\n\nبرای ثبت پرداخت، دکمه‌ی صورت‌حساب رو بزن.",
+    "a_paid_btn": "ثبت پرداخت {invoice_id}  |  {amount}",
+    "a_reports_hub": "<b>✦ گزارش‌ها و سیستم</b>\n\nگزارش یا ابزار موردنظر رو انتخاب کن.\nبازه‌ی دلخواه: <code>/report 2026-11-01 2026-11-29</code>",
+
     "a_settings_title": "<b>✦ تنظیمات سیستم</b>\n\nبرای تغییر، دستور <code>/set کلید مقدار</code> رو بفرست. برای خالی‌کردن مقدار، <code>none</code> رو وارد کن.\n\n{lines}",
     "a_settings_line": "<code>{key}</code> = {value}\n{desc}",
     "a_set_ok": "✓ مقدار {key} به {value} تغییر کرد.",
@@ -516,7 +607,6 @@ TEXTS = {
     "a_confirm_hint": "◆ این عملیات مهمه و جزئیاتش در سابقه مدیریتی ثبت می‌شه.",
 
     # گزارش‌ها و نگهداری
-    "a_reports_menu": "<b>✦ گزارش‌ها</b>\n\nگزارش موردنظرت رو انتخاب کن. برای گزارش‌های کامل‌تر می‌تونی از دستورهای مدیریتی استفاده کنی.",
     "a_members_title": "<b>✦ فهرست اعضا</b>  |  {label}  ({count})\n\n{lines}",
     "a_members_line": "• {uid}  |  {name}  |  {status}  |  لات {lot}  |  کارمزد {pct}",
     "a_members_empty": "عضوی با این وضعیت پیدا نشد.",

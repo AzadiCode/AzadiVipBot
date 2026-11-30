@@ -45,19 +45,24 @@ def user_history_text(uid: int) -> str:
 # دکمه‌های پنل (از cb_admin صدا زده می‌شود)
 # ══════════════════════════════════════════════════════════════════════
 async def cb_admin_reports(update: Update, ctx: ContextTypes.DEFAULT_TYPE, uid: int, act: str):
-    if act == "mem":
-        if not can(uid, "view"):
-            return await safe_send(ctx.bot, uid, t("no_permission"))
-        return await show(update, members_text(), _back())
-    if not can(uid, "*"):
-        return await safe_send(ctx.bot, uid, t("no_permission"))
+    """گزارش‌ها و ابزارهای سیستم (فقط مالک؛ مجوز در cb_admin بررسی شده)."""
     if act == "reports":
-        return await show(update, t("a_reports_menu"),
-                          kb([(BTN["a_report7"], "adm:rep7")], [(BTN["a_members"], "adm:mem")],
-                             [(BTN["main"], "adm:menu")]))
-    if act == "rep7":
-        start, end = recent_range(7)
-        return await show(update, report_text(start, end), _back())
+        return await show(update, t("a_reports_hub"), kb(
+            [(BTN["a_report7"], "adm:rep7"), (BTN["a_report30"], "adm:rep30")],
+            [(BTN["a_export"], f"adm:csv:{trading_day()}"), (BTN["a_ledger"], "adm:ledger")],
+            [(BTN["a_settings"], "adm:set"), (BTN["a_audit"], "adm:audit")],
+            _nav()))
+    days = 30 if act == "rep30" else 7
+    start, end = recent_range(days)
+    return await show(update, report_text(start, end), kb(_nav("adm:reports")))
+
+async def send_day_csv(bot, uid: int, day: str):
+    text, count = day_csv(day)
+    if not count:
+        return await safe_send(bot, uid, t("a_export_none", day=day))
+    data = io.BytesIO(("\ufeff" + text).encode("utf-8"))      # BOM: نمایش درست فارسی در اکسل
+    await bot.send_document(uid, document=data, filename=f"azadi-vip-{day}.csv",
+                            caption=t("a_export_caption", day=day, count=count), parse_mode=ParseMode.HTML)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -86,10 +91,4 @@ async def cmd_userhistory(update, ctx, uid):
 
 @admin_cmd("*")
 async def cmd_exportday(update, ctx, uid):
-    day = ctx.args[0] if ctx.args else default_day()
-    text, count = day_csv(day)
-    if not count:
-        return await safe_send(ctx.bot, uid, t("a_export_none", day=day))
-    data = io.BytesIO(("\ufeff" + text).encode("utf-8"))      # BOM: نمایش درست فارسی در اکسل
-    await ctx.bot.send_document(uid, document=data, filename=f"azadi-vip-{day}.csv",
-                                caption=t("a_export_caption", day=day, count=count), parse_mode=ParseMode.HTML)
+    await send_day_csv(ctx.bot, uid, ctx.args[0] if ctx.args else default_day())

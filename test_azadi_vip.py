@@ -977,6 +977,151 @@ class AdminCommands(BotBase):
 
 
 # ══════════════════════════════════════════════════════════════════
+# پنل مدیریت دکمه‌محور: صفحه‌ی اصلی، سیگنال‌ها، روز و تسویه، اعضا، مجوزها.
+# ══════════════════════════════════════════════════════════════════
+
+class AdminPanel(BotBase):
+    def _member_with_open_signal(self):
+        gp = self.gp
+        self.register_member(7); self.click(OWNER, "adm:ap:7")
+        self.cmd(gp.cmd_newsignal, OWNER, "/newsignal\nbuy\nentry: 2650\nsl: 2640\ntp: 2660")
+        sid = gp.storage.signals.get({})["sid"]
+        self.click(OWNER, f"adm:pub:{sid}")
+        self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sid}"])
+        return sid
+
+    def test_home_shows_dashboard_and_todo_counts(self):
+        gp = self.gp
+        self.click(OWNER, "adm:menu")
+        self.assertIn(gp.t("a_todo_none"), self.bot.texts(OWNER)[-1])
+        self.register_member(7)
+        self.click(OWNER, "adm:menu")
+        last = self.bot.texts(OWNER)[-1]
+        self.assertIn("پنل مدیریت", last)
+        self.assertIn(gp.t("a_todo_queue", n=1), last)
+        self.cmd(gp.cmd_admin, OWNER, "/admin")
+        self.assertIn(gp.t("a_todo_queue", n=1), self.bot.texts(OWNER)[-1])
+
+    def test_reviewer_home_has_no_finance_or_owner_pages(self):
+        gp = self.gp
+        self.click(REVIEWER, "adm:menu")
+        self.assertIn(gp.t("a_role_reviewer"), self.bot.texts(REVIEWER)[-1])
+        n = len(self.bot.texts(REVIEWER))
+        for act in ("adm:sigs", "adm:day", "adm:inv", "adm:reports", "adm:sgc:X", "adm:dy:2026-01-01", "adm:set"):
+            self.click(REVIEWER, act)
+        self.assertEqual(self.bot.texts(REVIEWER)[n:], [gp.t("no_permission")] * 7)
+        self.click(REVIEWER, "adm:mem")                          # مشاهده‌ی اعضا مجاز است
+        self.assertIn(gp.t("a_members_menu", active=0, pending=0, resubmit=0, suspended=0, rejected=0),
+                      self.bot.texts(REVIEWER)[-1])
+
+    def test_close_signal_by_button_then_settle_by_buttons(self):
+        gp = self.gp
+        sid = self._member_with_open_signal()
+        self.click(OWNER, "adm:sigs")
+        self.assertIn(gp.t("a_signals_title", day=gp.trading_day(), count=1), self.bot.texts(OWNER))
+        self.click(OWNER, f"adm:sg:{sid}")
+        self.assertIn(f"سیگنال {sid}", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, f"adm:sgc:{sid}")
+        self.assertEqual(gp.get_user(OWNER)["awaiting"]["type"], "a_close")
+        self.say(OWNER, "abc")                                    # قیمت نامعتبر: خطا و ماندن در همان مرحله
+        self.assertTrue(gp.get_user(OWNER)["awaiting"])
+        self.say(OWNER, "2654")
+        self.assertFalse(gp.get_user(OWNER).get("awaiting"))
+        self.assertEqual(gp.get_signal(sid)["status"], "closed")
+        self.assertTrue(any("+$40.00" in m for m in self.bot.texts(7)))   # نتیجه برای عضو هم رفت
+
+        day = gp.default_day()
+        self.click(OWNER, f"adm:day:{day}")
+        self.assertIn(gp.t("a_day_hint_ready").strip(), self.bot.texts(OWNER)[-1])
+        self.click(OWNER, f"adm:ds:{day}")                        # مرحله‌ی تأیید پیش از تسویه
+        self.assertEqual(gp.storage.invoices.count({}), 0)
+        self.click(OWNER, f"adm:dy:{day}")
+        self.assertEqual(gp.storage.invoices.count({}), 1)
+        self.assertTrue(gp._book_closed(day))
+        self.click(OWNER, f"adm:day:{day}")
+        self.assertIn(gp.t("a_day_hint_closed").strip(), self.bot.texts(OWNER)[-1])
+
+        inv = gp.storage.invoices.get({})
+        self.click(OWNER, "adm:inv")
+        self.assertIn(inv["invoice_id"], self.bot.texts(OWNER)[-1])
+        self.click(OWNER, f"adm:paid:{inv['invoice_id']}")
+        self.assertEqual(gp.storage.invoices.get({})["status"], "Paid")
+        self.click(OWNER, f"adm:csv:{day}")
+        self.assertTrue(self.bot.docs and self.bot.docs[-1][1].endswith(".csv"))
+
+    def test_day_hint_blocks_settle_until_open_signals_closed_and_closeday_flow(self):
+        gp = self.gp
+        sid = self._member_with_open_signal()
+        day = gp.default_day()
+        self.click(OWNER, f"adm:day:{day}")
+        self.assertIn("1 سیگنال هنوز بازه", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, f"adm:dc:{day}")
+        self.say(OWNER, "2645")
+        self.assertEqual(gp.get_signal(sid)["status"], "closed")
+        self.assertTrue(any("-$50.00" in m for m in self.bot.texts(7)))
+
+    def test_cancel_signal_flow_and_adm_cancel_button(self):
+        gp = self.gp
+        sid = self._member_with_open_signal()
+        self.click(OWNER, f"adm:sgx:{sid}")
+        self.click(OWNER, "adm:cancel")                           # انصراف: بدون هیچ تغییری
+        self.assertFalse(gp.get_user(OWNER).get("awaiting"))
+        self.assertEqual(gp.get_signal(sid)["status"], "published")
+        self.click(OWNER, f"adm:sgx:{sid}")
+        self.say(OWNER, "اشتباه بود")
+        self.assertEqual(gp.get_signal(sid)["status"], "cancelled")
+
+    def test_member_actions_by_buttons_and_find(self):
+        gp = self.gp
+        self.register_member(7); self.click(OWNER, "adm:ap:7")
+        self.click(OWNER, "adm:mem:approved")
+        self.assertIn(gp.t("a_members_pick", label=gp.VALIDATION_FA["approved"], count=1, more=""), self.bot.texts(OWNER)[-1])
+        self.click(REVIEWER, "adm:ua:warn:7")                     # بازبین مجوز استثنا دارد
+        self.say(REVIEWER, "رعایت قوانین")
+        self.assertEqual(gp.get_user(7)["warnings"], 1)
+        self.assertIn(gp.t("warn_notice", reason="رعایت قوانین"), self.bot.texts(7))
+        self.click(OWNER, "adm:ua:suspend:7"); self.say(OWNER, "تست")
+        self.assertEqual(gp.get_user(7)["validation"], "suspended")
+        self.click(OWNER, "adm:ua:unsuspend:7")
+        self.assertEqual(gp.get_user(7)["validation"], "approved")
+        self.click(OWNER, "adm:ua:restrict:7"); self.say(OWNER, "مشکوک")
+        self.assertTrue(gp.get_user(7)["restricted"])
+        self.click(OWNER, "adm:ua:unrestrict:7")
+        self.assertFalse(gp.get_user(7)["restricted"])
+        self.click(OWNER, "adm:find")
+        self.say(OWNER, "999")                                    # عضو ناموجود: خطا و ماندن
+        self.assertIn(gp.t("err_user_not_found"), self.bot.texts(OWNER))
+        self.say(OWNER, "7")
+        self.assertIn("پروفایل کاربر 7", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, "adm:uh:7")
+        self.assertIn("سوابق عضو 7", self.bot.texts(OWNER)[-1])
+
+    def test_cases_list_and_request_card(self):
+        gp = self.gp
+        self.register_member(7); self.click(OWNER, "adm:ap:7")
+        r, err = gp.create_request(7, "lot", "0.2")
+        self.assertIsNone(err)
+        self.click(OWNER, "adm:cases")
+        self.assertIn(gp.t("a_cases_pick", count=1), self.bot.texts(OWNER)[-1])
+        self.click(OWNER, f"adm:cs:rq:{r['rid']}")
+        self.assertIn("تغییر لات ثابت", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, f"adm:rq:y:{r['rid']}")
+        self.click(OWNER, f"adm:cs:rq:{r['rid']}")                # دوباره: دیگه در انتظار نیست
+        self.assertIn(gp.t("err_request_unknown"), self.bot.texts(OWNER))
+
+    def test_every_panel_callback_has_a_handler(self):
+        import re
+        src = "".join((HERE / f).read_text(encoding="utf-8") for f in sorted(os.listdir(HERE))
+                      if re.match(r"^\d\d-.+\.py$", f))
+        used = set(re.findall(r"adm:([a-z0-9]+)", src))
+        handler = (HERE / "13-bot-admin.py").read_text(encoding="utf-8")
+        handled = set(re.findall(r'act (?:==|in) \(?"([a-z0-9]+)"', handler)) | \
+                  set(re.findall(r'"([a-z0-9]+)"', " ".join(re.findall(r'act in \(([^)]*)\)', handler))))
+        self.assertFalse(used - handled, f"callback بدون هندلر: {used - handled}")
+
+
+
+# ══════════════════════════════════════════════════════════════════
 # API مدیریتی: احراز هویت، قالب پاسخ، چرخه‌ی سیگنال تا تسویه، خروجی CSV، تنظیمات.
 # ══════════════════════════════════════════════════════════════════
 

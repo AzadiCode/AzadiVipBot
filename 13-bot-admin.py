@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 # ═══ 13-bot-admin ═══
-# پنل مدیریت داخل تلگرام (بخش ۱۵): داشبورد، صف اعتبارسنجی، سیگنال‌ها، عملکرد روزانه،
-# تسویه، درخواست‌ها و استثناها. هر عملیات حساس در سابقه (audit) ثبت می‌شود.
+# پنل مدیریت داخل تلگرام (بخش ۱۵): صفحه‌ی اصلی (داشبورد + نشان کارهای معوق) و ۶ بخش:
+# صف عضویت، درخواست‌ها و گزارش‌ها، سیگنال‌ها، روز و تسویه، اعضا، صورت‌حساب‌ها (+ گزارش‌ها و سیستم).
+# هر عملیات حساس در سابقه (audit) ثبت می‌شود.
 # مجوزها: owner = همه | reviewer = اعتبارسنجی، استثنا، درخواست‌ها
 
 def admin_cmd(perm: str, usage: str = None, min_args: int = 0):
@@ -36,26 +37,69 @@ def _body(update: Update) -> str:
     parts = (update.message.text or "").split(None, 1)
     return parts[1] if len(parts) > 1 else ""
 
-def _admin_kb() -> InlineKeyboardMarkup:
-    return kb([(BTN["a_dashboard"], "adm:dash"), (BTN["a_queue"], "adm:queue")],
-              [(BTN["a_signals"], "adm:sigs"), (BTN["a_day"], "adm:day")],
-              [(BTN["a_invoices"], "adm:inv"), (BTN["a_cases"], "adm:cases")],
-              [(BTN["a_reports"], "adm:reports"), (BTN["a_help"], "adm:help")])
+
+def _badge(label: str, n: int) -> str:
+    return f"{label} ({n})" if n else label
+
+def _nav(parent: str = None) -> list:
+    """ردیف ناوبری پایین هر صفحه: بازگشت به صفحه‌ی بالاتر + پنل اصلی."""
+    row = [(BTN["a_back"], parent)] if parent else []
+    row.append((BTN["a_home"], "adm:menu"))
+    return row
 
 def _back() -> InlineKeyboardMarkup:
-    return kb([(BTN["main"], "adm:menu")])
+    return kb(_nav())
+
+def _cancel_kb() -> InlineKeyboardMarkup:
+    return kb([(BTN["a_cancel"], "adm:cancel")])
+
+def _pairs(buttons: list) -> list:
+    """دکمه‌ها را دوتا‌دوتا در ردیف می‌چیند."""
+    return [buttons[i:i + 2] for i in range(0, len(buttons), 2)]
 
 
 # ══════════════════════════════════════════════════════════════════════
-# صفحه‌ها
+# صفحه‌ها (هر کدام متن + دکمه برمی‌گرداند)
 # ══════════════════════════════════════════════════════════════════════
-def dashboard_text() -> str:
+def panel_home(uid: int):
+    """صفحه‌ی اصلی = داشبورد + دکمه‌های بخش‌ها با نشان تعداد کارهای معوق."""
     d = dashboard()
-    return t("a_dashboard", day=d["day"], active=d["active"], pending=d["pending"], resubmit=d["resubmit"],
-             suspended=d["suspended"], rejected=d["rejected"], open_signals=d["open_signals"],
-             today_parts=d["today_parts"], unsettled_days=d["unsettled_days"], inv_pending=d["inv_pending"],
-             inv_pending_sum=fmt_money(d["inv_pending_sum"]), inv_overdue=d["inv_overdue"],
-             inv_overdue_sum=fmt_money(d["inv_overdue_sum"]), requests=d["requests"], exceptions=d["exceptions"])
+    owner = can(uid, "*")
+    queue_n = len(pending_validations()) if can(uid, "validate") else 0
+    cases_n = d["requests"] + d["exceptions"]
+    todo = []
+    if queue_n:
+        todo.append(t("a_todo_queue", n=queue_n))
+    if cases_n:
+        todo.append(t("a_todo_cases", n=cases_n))
+    inv_n = d["inv_pending"] + d["inv_overdue"]
+    if owner and inv_n:
+        todo.append(t("a_todo_invoices", n=inv_n, sum=fmt_money(d["inv_pending_sum"] + d["inv_overdue_sum"])))
+        if d["inv_overdue"]:
+            todo.append(t("a_todo_overdue", n=d["inv_overdue"], sum=fmt_money(d["inv_overdue_sum"])))
+    if owner and d["unsettled_days"]:
+        todo.append(t("a_todo_days", n=d["unsettled_days"]))
+    text = t("a_menu", role=t("a_role_owner") if owner else t("a_role_reviewer"), day=d["day"],
+             open_signals=d["open_signals"], today_parts=d["today_parts"], active=d["active"],
+             todo=Raw("\n".join(todo) if todo else t("a_todo_none")))
+    rows = []
+    first = []
+    if can(uid, "validate"):
+        first.append((_badge(BTN["a_queue"], queue_n), "adm:queue"))
+    if can(uid, "requests") or can(uid, "exceptions"):
+        first.append((_badge(BTN["a_cases"], cases_n), "adm:cases"))
+    if first:
+        rows.append(first)
+    if owner:
+        rows.append([(BTN["a_signals"], "adm:sigs"), (BTN["a_day"], "adm:day")])
+    third = [(BTN["a_members"], "adm:mem")]
+    if owner:
+        third.append((_badge(BTN["a_invoices"], inv_n), "adm:inv"))
+    rows.append(third)
+    last = [(BTN["a_reports"], "adm:reports")] if owner else []
+    last.append((BTN["a_help"], "adm:help"))
+    rows.append(last)
+    return text, kb(*rows)
 
 def day_text(day: str, with_users: bool = True) -> str:
     d = day_summary(day)
@@ -81,10 +125,149 @@ def user_card(u: dict) -> str:
              pending=Raw(t("a_pending_change_line", day=pc["effective_day"],
                           changes="، ".join(f"{k}={v}" for k, v in pc.items() if k != "effective_day"))) if pc else "—")
 
+def panel_user(viewer: int, u: dict):
+    """پرونده‌ی عضو + اقدام‌های مجاز برای نقش بیننده."""
+    uid, rows = u["uid"], []
+    if can(viewer, "exceptions"):
+        rows.append([(BTN["a_warn"], f"adm:ua:warn:{uid}"),
+                     (BTN["a_unrestrict"], f"adm:ua:unrestrict:{uid}") if u.get("restricted")
+                     else (BTN["a_restrict"], f"adm:ua:restrict:{uid}")])
+        rows.append([(BTN["a_unsuspend"], f"adm:ua:unsuspend:{uid}") if u["validation"] == "suspended"
+                     else (BTN["a_suspend"], f"adm:ua:suspend:{uid}")])
+    extra = []
+    if can(viewer, "validate") and u["validation"] in ("pending", "resubmit"):
+        extra.append((BTN["a_video"], f"adm:vid:{uid}"))
+    if can(viewer, "*"):
+        extra.append((BTN["a_history"], f"adm:uh:{uid}"))
+    if extra:
+        rows.append(extra)
+    rows.append(_nav("adm:mem"))
+    return user_card(u), kb(*rows)
+
+def panel_signal(sid: str):
+    s = need_signal(sid)
+    count = storage.participations.count({"signal_id": sid, "status": "active"})
+    book_closed = bool(s.get("day")) and _book_closed(s["day"])
+    extra = t("a_signal_exit_line", price=fmt_price(s["exit_price"])) if s.get("exit_price") else ""
+    if s["status"] in ("published", "closed") and book_closed:
+        extra += t("a_signal_day_closed_line")
+    text = t("a_signal_detail", sid=sid, version=s.get("version", 1), status=SIGNAL_FA[s["status"]],
+             direction=DIRECTION_FA[s["direction"]], entry=_entry_text(s), sl=fmt_price(s["sl"]),
+             tps=_tps_text(s["tps"]), count=count, extra=Raw(extra))
+    rows = []
+    if s["status"] == "draft":
+        rows.append([(BTN["a_publish"], f"adm:pub:{sid}"), (BTN["a_discard"], f"adm:drop:{sid}")])
+    elif s["status"] == "published":
+        rows.append([(BTN["a_close_sig"], f"adm:sgc:{sid}")])
+        rows.append([(BTN["a_parts"], f"adm:sgp:{sid}"), (BTN["a_cancel_sig"], f"adm:sgx:{sid}")])
+    elif s["status"] == "closed":
+        rows.append([(BTN["a_sig_report"], f"adm:sgr:{sid}"), (BTN["a_parts"], f"adm:sgp:{sid}")])
+        if not book_closed:
+            rows.append([(BTN["a_correct_sig"], f"adm:sgk:{sid}"), (BTN["a_cancel_sig"], f"adm:sgx:{sid}")])
+    rows.append(_nav("adm:sigs"))
+    return text, kb(*rows)
+
+def panel_day(day: str):
+    d = day_summary(day)
+    open_n = storage.signals.count({"day": day, "status": "published"})
+    book_closed = d["book"] == "closed"
+    text = day_text(day)
+    rows = []
+    if book_closed:
+        text += t("a_day_hint_closed")
+    elif open_n:
+        text += t("a_day_hint_open", count=open_n)
+        rows.append([(BTN["a_close_day"], f"adm:dc:{day}")])
+    elif d["participations"]:
+        text += t("a_day_hint_ready")
+        rows.append([(BTN["a_settle"], f"adm:ds:{day}")])
+    if d["participations"]:
+        rows.append([(BTN["a_export"], f"adm:csv:{day}")])
+    others = [x for x in pending_days() if x != day][:3]
+    if others:
+        rows.append([(x, f"adm:day:{x}") for x in others])
+    rows.append(_nav())
+    return text, kb(*rows)
+
+def _request_card_text(r: dict, u: dict) -> str:
+    is_lot = r["type"] == "lot"
+    return t("a_request_card", kind=REQ_FA[r["type"]], name=user_label(u), uid=u["uid"],
+             value=fmt_lot(r["value"]) if is_lot else fmt_money(r["value"]),
+             current=(fmt_lot(r["current"]) if is_lot else fmt_money(r["current"])) if r["current"] else "—")
+
+def panel_cases(uid: int):
+    reqs = pending_requests() if can(uid, "requests") else []
+    excs = open_exceptions() if can(uid, "exceptions") else []
+    if not reqs and not excs:
+        return t("a_cases_empty"), _back()
+    buttons = []
+    for r in reqs[:10]:
+        u = get_user(r["uid"])
+        buttons.append([(t("a_case_req_btn", kind=REQ_FA[r["type"]], name=user_label(u)).replace("&amp;", "&"),
+                         f"adm:cs:rq:{r['rid']}")])
+    for e in excs[:10]:
+        u = get_user(e["uid"])
+        buttons.append([(t("a_case_exc_btn", kind=EXC_KIND_FA[e["kind"]], name=user_label(u)).replace("&amp;", "&"),
+                         f"adm:cs:ex:{e['eid']}")])
+    return t("a_cases_pick", count=len(reqs) + len(excs)), kb(*buttons, _nav())
+
+def panel_members(status: str = None):
+    """status=None → صفحه‌ی انتخاب وضعیت؛ وگرنه فهرست اعضای همان وضعیت (all = همه)."""
+    if status is None:
+        d = dashboard()
+        text = t("a_members_menu", active=d["active"], pending=d["pending"], resubmit=d["resubmit"],
+                 suspended=d["suspended"], rejected=d["rejected"])
+        chips = [(BTN[f"a_m_{k}"], f"adm:mem:{k}") for k in ("approved", "pending", "resubmit", "suspended", "rejected")]
+        return text, kb(*_pairs(chips), [(BTN["a_m_all"], "adm:mem:all"), (BTN["a_find"], "adm:find")], _nav())
+    flt = None if status == "all" else status
+    res = members_list(flt, 10)
+    if not res["rows"]:
+        return t("a_members_empty"), kb(_nav("adm:mem"))
+    label = VALIDATION_FA[flt] if flt else t("a_members_all")
+    more = t("a_members_more", shown=len(res["rows"])) if res["total"] > len(res["rows"]) else ""
+    rows = [[(t("a_member_btn", name=user_label(u), status=VALIDATION_FA[u["validation"]]).replace("&amp;", "&"),
+              f"adm:u:{u['uid']}")] for u in res["rows"]]
+    return t("a_members_pick", label=label, count=res["total"], more=Raw(more)), kb(*rows, _nav("adm:mem"))
+
+def panel_invoices():
+    invs = open_invoices()
+    if not invs:
+        return t("a_invoices_empty"), _back()
+    lines = [t("a_invoice_line", invoice_id=i["invoice_id"], uid=i["uid"], amount=fmt_money(i["amount"]),
+               status=INVOICE_FA[i["status"]], claim=t("a_claim_mark") if i.get("claimed_at") else "")
+             for i in invs[:30]]
+    rows = [[(t("a_paid_btn", invoice_id=i["invoice_id"], amount=fmt_money(i["amount"])).replace("&amp;", "&"),
+              f"adm:paid:{i['invoice_id']}")] for i in invs[:10]]
+    return t("a_invoices_pick", count=len(invs), lines=Raw("\n".join(lines))), kb(*rows, _nav())
+
+def settings_text() -> str:
+    s = cfg()
+    lines = [t("a_settings_line", key=k, value=t("a_empty_value") if s[k] is None else s[k], desc=SETTINGS_SCHEMA[k][2])
+             for k in SETTINGS_SCHEMA]
+    return t("a_settings_title", lines=Raw("\n".join(lines)))
+
+def ledger_text() -> str:
+    r = verify_ledger()
+    return t("a_ledger_ok", count=r["count"]) if r["ok"] else t("a_ledger_broken", seq=r["broken_at"], count=r["count"])
+
+def audit_text(n: int = 15) -> str:
+    rows = [t("a_audit_line", at=fmt_dt(a["at"]), actor=a["actor"], action=a["action"], target=a["target"])
+            for a in recent_audit(n)]
+    return "\n".join(rows) or "—"
+
 
 # ══════════════════════════════════════════════════════════════════════
 # دکمه‌های پنل
 # ══════════════════════════════════════════════════════════════════════
+# مجوز لازم هر عمل؛ هر چیزی که اینجا نباشد فقط برای مالک است. None = بدون شرط (فقط عضو کادر بودن).
+_ADM_PERM = {
+    "menu": None, "dash": None, "cancel": None, "help": None, "cmds": None,
+    "queue": "validate", "rev": "validate", "vid": "validate", "ap": "validate", "rj": "validate", "rc": "validate",
+    "rq": "requests", "ex": "exceptions",
+    "mem": "view", "u": "view", "find": "view",
+    "ua": "exceptions",
+}
+
 async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     uid = update.effective_user.id
     if not role_of(uid):
@@ -93,13 +276,29 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     p = data.split(":")
     act = p[0]
 
-    # ── ناوبری (فقط مجوز view) ──
-    if act == "menu":
-        return await show(update, t("a_menu", role=role_of(uid)), _admin_kb())
-    if act == "dash":
-        return await show(update, dashboard_text(), _back())
+    if act == "cases":
+        allowed = can(uid, "requests") or can(uid, "exceptions")
+    else:
+        need = _ADM_PERM.get(act, "*")
+        allowed = need is None or can(uid, need)
+    if act == "cs":
+        allowed = can(uid, "requests" if p[1] == "rq" else "exceptions")
+    if not allowed:
+        return await safe_send(bot, uid, t("no_permission"))
+
+    # ── صفحه‌ی اصلی و راهنما ──
+    if act in ("menu", "dash"):
+        return await show(update, *panel_home(uid))
+    if act == "cancel":
+        set_awaiting(uid, None)
+        return await show(update, *panel_home(uid))
     if act == "help":
-        return await show(update, t("a_help"), _back())
+        rows = [[(BTN["a_cmds"], "adm:cmds")]] if can(uid, "*") else []
+        return await show(update, t("a_help"), kb(*rows, _nav()))
+    if act == "cmds":
+        return await show(update, t("a_commands"), kb(_nav("adm:help")))
+
+    # ── صف اعتبارسنجی ──
     if act == "queue":
         q = pending_validations()
         if not q:
@@ -107,9 +306,9 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         rows = []
         for v in q[:15]:
             u = get_user(v["uid"])
-            rows.append([(t("a_queue_item", name=user_label(u), uid=u["uid"], kind=v["kind"],
-                            at=fmt_dt(v["submitted_at"])).replace("&amp;", "&"), f"adm:rev:{u['uid']}")])
-        return await show(update, t("a_queue_title"), kb(*rows, [(BTN["main"], "adm:menu")]))
+            kind = t("a_kind_recheck") if v["kind"] == "recheck" else t("a_kind_initial")
+            rows.append([(t("a_queue_item", name=user_label(u), kind=kind).replace("&amp;", "&"), f"adm:rev:{u['uid']}")])
+        return await show(update, t("a_queue_title", count=len(q)), kb(*rows, _nav()))
     if act == "rev":
         u = need_user(_int(p[1]))
         v = latest_validation(u["uid"], "submitted")
@@ -122,115 +321,221 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         u = need_user(_int(p[1]))
         return await send_review_card(bot, uid, user_card(u), latest_validation(u["uid"], "submitted"), review_kb(u["uid"]))
 
-    # ── گزارش‌ها و فهرست اعضا (فایل 14) ──
-    if act in ("mem", "reports", "rep7"):
-        return await cb_admin_reports(update, ctx, uid, act)
-
-    # ── تصمیم‌های اعتبارسنجی (مجوز validate) ──
+    # ── تصمیم‌های اعتبارسنجی ──
     if act in ("ap", "rj", "rc"):
-        if not can(uid, "validate"):
-            return await safe_send(bot, uid, t("no_permission"))
         target = _int(p[1])
         if act == "ap":
             u = approve_user(target, uid)
             await safe_send(bot, target, t("approved"), main_menu_kb())
             return await safe_send(bot, uid, t("a_approved_ok", uid=target, group=GROUP_FA[u["fee_group"]],
-                                               pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])))
+                                               pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])), kb(_nav("adm:queue")))
         if act == "rj":
             set_awaiting(uid, {"type": "a_reject", "uid": target})
-            return await safe_send(bot, uid, t("a_ask_reason_reject", uid=target))
+            return await safe_send(bot, uid, t("a_ask_reason_reject", uid=target), _cancel_kb())
         set_awaiting(uid, {"type": "a_recheck", "uid": target})
-        return await safe_send(bot, uid, t("a_ask_reason_recheck", uid=target, hours=cfg()["resubmit_hours"]))
+        return await safe_send(bot, uid, t("a_ask_reason_recheck", uid=target, hours=cfg()["resubmit_hours"]), _cancel_kb())
 
-    # ── درخواست‌های تغییر (مجوز requests) ──
+    # ── درخواست‌ها و گزارش‌های مشکل ──
+    if act == "cases":
+        return await show(update, *panel_cases(uid))
+    if act == "cs":
+        if p[1] == "rq":
+            r = storage.requests.get({"rid": p[2]})
+            if not r or r.get("status") != "pending":
+                raise GoldError("err_request_unknown")
+            return await safe_send(bot, uid, _request_card_text(r, get_user(r["uid"])),
+                                   kb([(BTN["a_yes"], f"adm:rq:y:{r['rid']}"), (BTN["a_no"], f"adm:rq:n:{r['rid']}")]))
+        e = storage.exceptions.get({"eid": p[2]})
+        if not e or e.get("status") not in ("open", "evidence_requested"):
+            raise GoldError("err_exception_unknown")
+        return await safe_send(bot, uid, exception_card(e, get_user(e["uid"])), exception_kb(e["eid"]))
     if act == "rq":
-        if not can(uid, "requests"):
-            return await safe_send(bot, uid, t("no_permission"))
         ok = p[1] == "y"
         r, eff = decide_request(p[2], uid, ok, "" if ok else "—")
         key = "request_approved_dm" if ok else "request_rejected_dm"
         await safe_send(bot, r["uid"], t(key, kind=REQ_FA[r["type"]], day=eff or "—", note=t("request_note_default")))
-        return await safe_send(bot, uid, t("a_request_done", rid=r["rid"], result=t("a_request_result_ok") if ok else t("a_request_result_no")))
-
-    # ── استثنا (مجوز exceptions) ──
+        return await safe_send(bot, uid, t("a_request_done", rid=r["rid"], result=t("a_request_result_ok") if ok else t("a_request_result_no")),
+                               kb(_nav("adm:cases")))
     if act == "ex":
-        if not can(uid, "exceptions"):
-            return await safe_send(bot, uid, t("no_permission"))
         set_awaiting(uid, {"type": "a_exc", "eid": p[2], "action": p[1]})
-        return await safe_send(bot, uid, t("a_ask_note_exc", eid=p[2]))
+        return await safe_send(bot, uid, t("a_ask_note_exc", eid=p[2]), _cancel_kb())
 
-    if act == "cases":
-        reqs = pending_requests() if can(uid, "requests") else []
-        excs = open_exceptions() if can(uid, "exceptions") else []
-        if not reqs and not excs:
-            return await show(update, t("a_cases_empty"), _back())
-        await show(update, t("a_cases_title"), _back())
-        for r in reqs[:10]:
-            u = get_user(r["uid"])
-            await safe_send(bot, uid, t("a_request_card", kind=REQ_FA[r["type"]], name=user_label(u), uid=u["uid"],
-                                        value=r["value"], current=r["current"] or "—"),
-                            kb([(BTN["a_yes"], f"adm:rq:y:{r['rid']}"), (BTN["a_no"], f"adm:rq:n:{r['rid']}")]))
-        for e in excs[:10]:
-            await safe_send(bot, uid, exception_card(e, get_user(e["uid"])), exception_kb(e["eid"]))
-        return
-    # ── عملیات مالک ──
-    if not can(uid, "*"):
-        return await safe_send(bot, uid, t("no_permission"))
+    # ── اعضا ──
+    if act == "mem":
+        return await show(update, *panel_members(p[1] if len(p) > 1 else None))
+    if act == "u":
+        return await show(update, *panel_user(uid, need_user(_int(p[1]))))
+    if act == "find":
+        set_awaiting(uid, {"type": "a_find"})
+        return await safe_send(bot, uid, t("a_ask_find"), _cancel_kb())
+    if act == "uh":
+        return await show(update, user_history_text(_int(p[1])), kb(_nav(f"adm:u:{p[1]}")))
+    if act == "ua":
+        action, target = p[1], _int(p[2])
+        if action in ("warn", "restrict", "suspend"):
+            set_awaiting(uid, {"type": "a_user_act", "uid": target, "action": action})
+            return await safe_send(bot, uid, t("a_ask_user_reason", uid=target, action=BTN[f"a_{action}"]), _cancel_kb())
+        if action == "unrestrict":
+            restrict_user(target, uid, False)
+            await safe_send(bot, target, t("unrestrict_notice"))
+        elif action == "unsuspend":
+            unsuspend_user(target, uid)
+            await safe_send(bot, target, t("unsuspended_notice"))
+        return await show(update, *panel_user(uid, need_user(target)))
+
+    # ── عملیات مالک: سیگنال‌ها ──
     if act == "sigs":
-        day = trading_day()
-        sigs = signals_of_day(day)
-        if not sigs:
-            return await show(update, t("a_signals_none"), _back())
-        lines = [t("a_signal_line", sid=s["sid"], direction=s["direction"], status=SIGNAL_FA[s["status"]],
-                   count=storage.participations.count({"signal_id": s["sid"], "status": "active"})) for s in sigs]
-        return await show(update, "\n".join(lines), _back())
-    if act == "day":
-        return await show(update, day_text(default_day()), _back())
-    if act == "inv":
-        invs = open_invoices()
-        if not invs:
-            return await show(update, t("a_invoices_empty"), _back())
-        lines = [t("a_invoice_line", invoice_id=i["invoice_id"], uid=i["uid"], amount=fmt_money(i["amount"]),
-                   status=INVOICE_FA[i["status"]], claim=t("a_claim_mark") if i.get("claimed_at") else "")
-                 for i in invs[:30]]
-        return await show(update, t("a_invoices_title", lines=Raw("\n".join(lines))), _back())
+        sigs = signals_of_day(trading_day())
+        rows = [[(t("a_signal_btn", sid=s["sid"], direction=DIRECTION_FA[s["direction"]],
+                    status=SIGNAL_FA[s["status"]]).replace("&amp;", "&"), f"adm:sg:{s['sid']}")] for s in sigs[:15]]
+        rows.append([(BTN["a_new_signal"], "adm:newsig")])
+        text = t("a_signals_title", day=trading_day(), count=len(sigs)) if sigs else t("a_signals_none")
+        return await show(update, text, kb(*rows, _nav()))
+    if act == "newsig":
+        return await show(update, t("a_signal_help"), kb(_nav("adm:sigs")))
+    if act == "sg":
+        return await show(update, *panel_signal(p[1]))
+    if act == "sgp":
+        sid = p[1]
+        parts = participations_of_signal(sid)
+        lines = [t("a_participants_line", uid=x["uid"], lot=fmt_lot(x["lot"]), pct=fmt_pct(x["fee_pct"]),
+                   result=fmt_pnl(x["result"]["net"]) if x.get("result") else t("archive_open")) for x in parts[:60]]
+        return await show(update, t("a_participants_title", sid=sid, count=len(parts), lines=Raw("\n".join(lines) or "—")),
+                          kb(_nav(f"adm:sg:{sid}")))
+    if act == "sgr":
+        return await show(update, signal_report_text(p[1]), kb(_nav(f"adm:sg:{p[1]}")))
+    if act in ("sgc", "sgk"):
+        need_signal(p[1])
+        set_awaiting(uid, {"type": "a_close", "sid": p[1], "correction": act == "sgk"})
+        return await safe_send(bot, uid, t("a_ask_correct_price" if act == "sgk" else "a_ask_close_price", sid=p[1]), _cancel_kb())
+    if act == "sgx":
+        need_signal(p[1])
+        set_awaiting(uid, {"type": "a_cancel_sig", "sid": p[1]})
+        return await safe_send(bot, uid, t("a_ask_cancel_reason", sid=p[1]), _cancel_kb())
     if act == "pub":
         sig = publish_signal(p[1], uid)
         ok, detail = await publish_to_channel(bot, sig)
         txt = t("a_signal_published", sid=sig["sid"], valid_until=fmt_dt(sig["valid_until"])) if ok else \
               t("a_signal_publish_failed", sid=sig["sid"], detail=detail)
-        return await show(update, txt)
+        return await show(update, txt, kb(_nav(f"adm:sg:{sig['sid']}")))
     if act == "drop":
         discard_draft(p[1], uid)
-        return await show(update, t("a_signal_discarded", sid=p[1]))
+        return await show(update, t("a_signal_discarded", sid=p[1]), kb(_nav("adm:sigs")))
+
+    # ── روز و تسویه ──
+    if act == "day":
+        day = p[1] if len(p) > 1 else default_day()
+        return await show(update, *panel_day(day))
+    if act == "dc":
+        day = p[1]
+        n = storage.signals.count({"day": day, "status": "published"})
+        if not n:
+            return await show(update, t("a_closeday_none", day=day), kb(_nav(f"adm:day:{day}")))
+        set_awaiting(uid, {"type": "a_closeday", "day": day})
+        return await safe_send(bot, uid, t("a_ask_closeday_price", count=n, day=day), _cancel_kb())
+    if act == "ds":
+        day = p[1]
+        d = day_summary(day)
+        return await show(update, t("a_settle_confirm", day=day, users=len(d["users"]), fees=fmt_money(d["fees"])),
+                          kb([(BTN["a_settle_yes"], f"adm:dy:{day}"), (BTN["a_cancel"], f"adm:day:{day}")]))
+    if act == "dy":
+        day = p[1]
+        res = settle_day(day, uid)
+        await notify_settlement(bot, res["invoices"])
+        return await show(update, t("a_settle_ok", day=day, count=len(res["invoices"]), fees=fmt_money(res["fees"])),
+                          kb(_nav(f"adm:day:{day}")))
+    if act == "csv":
+        return await send_day_csv(bot, uid, p[1])
+
+    # ── مالی ──
+    if act == "inv":
+        return await show(update, *panel_invoices())
     if act == "paid":
         inv = mark_paid(p[1], uid, "via button")
         await safe_send(bot, inv["uid"], t("invoice_paid_dm", invoice_id=inv["invoice_id"]))
-        return await safe_send(bot, uid, t("a_paid_ok", invoice_id=inv["invoice_id"]))
+        return await safe_send(bot, uid, t("a_paid_ok", invoice_id=inv["invoice_id"]), kb(_nav("adm:inv")))
+
+    # ── گزارش‌ها و سیستم (فایل 14) ──
+    if act in ("reports", "rep7", "rep30"):
+        return await cb_admin_reports(update, ctx, uid, act)
+    if act == "set":
+        return await show(update, settings_text(), kb(_nav("adm:reports")))
+    if act == "ledger":
+        return await show(update, ledger_text(), kb(_nav("adm:reports")))
+    if act == "audit":
+        return await show(update, audit_text(), kb(_nav("adm:reports")))
 
 
 # ══════════════════════════════════════════════════════════════════════
-# ورودی‌های منتظر ادمین (علت/توضیح)
+# ورودی‌های منتظر ادمین (علت/توضیح/قیمت/شناسه)
 # ══════════════════════════════════════════════════════════════════════
 async def handle_admin_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, aw: dict, text: str):
     uid, bot, typ = u["uid"], ctx.bot, aw["type"]
+    try:
+        await _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text)
+    except GoldError as e:                       # ورودی نامعتبر: پیام خطا و ماندن در همان مرحله تا اصلاح یا انصراف
+        set_awaiting(uid, aw)
+        await safe_send(bot, uid, e.text, _cancel_kb())
+
+async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
     set_awaiting(uid, None)
     if typ == "a_reject":
         reject_user(aw["uid"], uid, text)
         await safe_send(bot, aw["uid"], t("rejected", reason=text))
-        return await safe_send(bot, uid, t("a_rejected_ok", uid=aw["uid"]))
+        return await safe_send(bot, uid, t("a_rejected_ok", uid=aw["uid"]), kb(_nav("adm:queue")))
     if typ == "a_recheck":
         v = request_revalidation(aw["uid"], uid, text)
         await safe_send(bot, aw["uid"], t("revalidation_request", reason=text, deadline=fmt_dt(v["deadline"])),
                         kb([(BTN["send_video"], "m:vid")]))
-        return await safe_send(bot, uid, t("a_recheck_ok", uid=aw["uid"], deadline=fmt_dt(v["deadline"])))
+        return await safe_send(bot, uid, t("a_recheck_ok", uid=aw["uid"], deadline=fmt_dt(v["deadline"])), kb(_nav("adm:queue")))
     if typ == "a_exc":
         ex = decide_exception(aw["eid"], uid, aw["action"], text)
         await safe_send(bot, ex["uid"], t("exc_decision_dm", eid=ex["eid"], status=EXC_STATUS_FA[ex["status"]], note=text))
         extra = {"warn": "warn_notice", "restrict": "restrict_notice", "suspend": "suspended_notice"}.get(aw["action"])
         if extra:
             await safe_send(bot, ex["uid"], t(extra, reason=text))
-        return await safe_send(bot, uid, t("a_exception_done", eid=ex["eid"], status=EXC_STATUS_FA[ex["status"]]))
+        return await safe_send(bot, uid, t("a_exception_done", eid=ex["eid"], status=EXC_STATUS_FA[ex["status"]]),
+                               kb(_nav("adm:cases")))
+    if not can(uid, "*") and typ not in ("a_find", "a_user_act"):
+        return await safe_send(bot, uid, t("no_permission"))
+    if typ == "a_close":
+        res = close_signal(aw["sid"], text, "اصلاح نتیجه" if aw.get("correction") else "manual", uid,
+                           correction=bool(aw.get("correction")))
+        await notify_results(bot, res)
+        return await safe_send(bot, uid, t("a_signal_closed", sid=aw["sid"], count=len(res["participations"])),
+                               kb(_nav(f"adm:sg:{aw['sid']}")))
+    if typ == "a_cancel_sig":
+        sig, uids = cancel_signal(aw["sid"], uid, text)
+        await notify_cancel(bot, sig, uids)
+        return await safe_send(bot, uid, t("a_signal_cancelled", sid=sig["sid"], count=len(uids)), kb(_nav("adm:sigs")))
+    if typ == "a_closeday":
+        closed = close_open_signals(aw["day"], text, uid)
+        if not closed:
+            return await safe_send(bot, uid, t("a_closeday_none", day=aw["day"]), kb(_nav(f"adm:day:{aw['day']}")))
+        for c in closed:
+            await notify_results(bot, c)
+        return await safe_send(bot, uid, t("a_closeday_ok", count=len(closed), day=aw["day"], price=fmt_price(norm_number(text))),
+                               kb(_nav(f"adm:day:{aw['day']}")))
+    if typ == "a_find":
+        if not can(uid, "view"):
+            return await safe_send(bot, uid, t("no_permission"))
+        card, markup = panel_user(uid, need_user(_int(text.strip())))
+        return await safe_send(bot, uid, card, markup)
+    if typ == "a_user_act":
+        if not can(uid, "exceptions"):
+            return await safe_send(bot, uid, t("no_permission"))
+        target, action = aw["uid"], aw["action"]
+        if action == "warn":
+            warn_user(target, uid, text)
+            await safe_send(bot, target, t("warn_notice", reason=text))
+        elif action == "restrict":
+            restrict_user(target, uid, True, text)
+            await safe_send(bot, target, t("restrict_notice", reason=text))
+        elif action == "suspend":
+            suspend_user(target, uid, text)
+            await safe_send(bot, target, t("suspended_notice", reason=text))
+        card, markup = panel_user(uid, need_user(target))
+        return await safe_send(bot, uid, card, markup)
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -238,11 +543,12 @@ async def handle_admin_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, 
 # ══════════════════════════════════════════════════════════════════════
 @admin_cmd("view")
 async def cmd_admin(update, ctx, uid):
-    await safe_send(ctx.bot, uid, t("a_menu", role=role_of(uid)), _admin_kb())
+    set_awaiting(uid, None)
+    await safe_send(ctx.bot, uid, *panel_home(uid))
 
 @admin_cmd("view")
 async def cmd_ahelp(update, ctx, uid):
-    await safe_send(ctx.bot, uid, t("a_help"))
+    await safe_send(ctx.bot, uid, t("a_commands"))
 
 @admin_cmd("view", "/user شناسه", 1)
 async def cmd_user(update, ctx, uid):
@@ -254,10 +560,7 @@ async def cmd_signalhelp(update, ctx, uid):
 
 @admin_cmd("*")
 async def cmd_settings(update, ctx, uid):
-    s = cfg()
-    lines = [t("a_settings_line", key=k, value=t("a_empty_value") if s[k] is None else s[k], desc=SETTINGS_SCHEMA[k][2])
-             for k in SETTINGS_SCHEMA]
-    await safe_send(ctx.bot, uid, t("a_settings_title", lines=Raw("\n".join(lines))))
+    await safe_send(ctx.bot, uid, settings_text())
 
 @admin_cmd("*", "/set کلید مقدار", 2)
 async def cmd_set(update, ctx, uid):
@@ -267,16 +570,12 @@ async def cmd_set(update, ctx, uid):
 
 @admin_cmd("*")
 async def cmd_ledger(update, ctx, uid):
-    r = verify_ledger()
-    await safe_send(ctx.bot, uid, t("a_ledger_ok", count=r["count"]) if r["ok"]
-                    else t("a_ledger_broken", seq=r["broken_at"], count=r["count"]))
+    await safe_send(ctx.bot, uid, ledger_text())
 
 @admin_cmd("*")
 async def cmd_audit(update, ctx, uid):
     n = min(int(ctx.args[0]), 40) if ctx.args and ctx.args[0].isdigit() else 15
-    rows = [t("a_audit_line", at=fmt_dt(a["at"]), actor=a["actor"], action=a["action"], target=a["target"])
-            for a in recent_audit(n)]
-    await safe_send(ctx.bot, uid, "\n".join(rows) or "—")
+    await safe_send(ctx.bot, uid, audit_text(n))
 
 
 # ══════════════════════════════════════════════════════════════════════
