@@ -100,6 +100,7 @@ def settle_day(day: str, actor: int) -> dict:
                 created.append(inv)
             except DuplicateError:
                 pass                                   # اجرای مجدد پس از وقفه؛ قبلاً صادر شده
+            accrue_referral(inv)                       # سهم معرف (اگر عضو معرف دارد)؛ تکراری‌بودن بی‌اثر است
             for p in plist:
                 storage.participations.update({"pid": p["pid"]}, set={"settle_status": "settled", "invoice_id": inv_id})
         storage.daily_books.upsert({"day": day}, {"status": "closed", "closed_at": now_iso(), "closed_by": actor,
@@ -123,6 +124,7 @@ def mark_paid(invoice_id: str, actor: int, note: str = "") -> dict:
     if not inv:
         raise GoldError("err_invoice_unknown")
     audit(actor, "invoice.paid", invoice_id, {"amount": inv["amount"], "note": note})
+    release_referral(invoice_id)                       # سهم معرف از «در انتظار» به «قابل برداشت»
     return inv
 
 def claim_payment(invoice_id: str, uid: int) -> str:

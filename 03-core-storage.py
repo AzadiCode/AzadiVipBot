@@ -5,7 +5,7 @@
 #
 # مجموعه‌ها (collections):
 #   users · consents · validations · requests · signals · signal_versions
-#   participations (دفترکل) · daily_books · invoices · exceptions · audit · settings
+#   participations (دفترکل) · daily_books · invoices · exceptions · audit · settings · referral_earnings
 
 
 class DuplicateError(Exception):
@@ -164,7 +164,8 @@ class MongoCol:
 # ── Storage ────────────────────────────────────────────────────────────
 class Storage:
     NAMES = ("users", "consents", "validations", "requests", "signals", "signal_versions",
-             "participations", "daily_books", "invoices", "exceptions", "audit", "settings")
+             "participations", "daily_books", "invoices", "exceptions", "audit", "settings",
+             "referral_earnings")
 
     def __init__(self):
         self.is_memory = True
@@ -202,6 +203,9 @@ class Storage:
         self.invoices.ensure_index(["uid", "day"], unique=True)               # ضد صدور دوباره
         self.exceptions.ensure_index("eid", unique=True)
         self.audit.ensure_index("at")
+        self.referral_earnings.ensure_index("eid", unique=True)
+        self.referral_earnings.ensure_index("invoice_id", unique=True)      # هر صورت‌حساب فقط یک سهم معرف
+        self.referral_earnings.ensure_index("referrer")
 
     @property
     def lock(self):

@@ -896,18 +896,18 @@ class EndToEnd(BotBase):
             self.click(7, data)
         self.assertNotIn(gp.t("err_generic"), self.bot.texts(7))
 
-    def test_main_menu_has_four_clear_sections(self):
+    def test_main_menu_has_four_clear_sections_plus_referral(self):
         gp = self.gp
         markup = gp.main_menu_kb()
         rows = getattr(markup, "inline_keyboard", None)
         if rows is None:  # سازگار با شبیه‌ساز تلگرام در تست‌ها
             rows = markup if isinstance(markup, list) else markup.args[0]
-        self.assertEqual(len(rows), 2)
-        self.assertEqual([len(row) for row in rows], [2, 2])
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([len(row) for row in rows], [2, 2, 1])
         labels = [button.text if hasattr(button, "text") else button.args[0]
                   for row in rows for button in row]
         self.assertEqual(labels, [gp.BTN["signals_menu"], gp.BTN["performance_menu"],
-                                  gp.BTN["account"], gp.BTN["help_menu"]])
+                                  gp.BTN["account"], gp.BTN["help_menu"], gp.BTN["ref_menu"]])
 
 
 class AdminCommands(BotBase):
@@ -1540,6 +1540,160 @@ class SignalCardsAndPhotos(BotBase):
         dm = [m for m in self.bot.texts(7) if "نسخه 2" in m][-1]
         self.assertIn("45 پیپ", dm)                           # حد ضرر تازه: 2650.5 − 2646 = 4.5 دلار = 45 پیپ
         self.assertIn("1:", dm)
+
+
+# ══════════════════════════════════════════════════════════════════
+# دعوت و درآمد (معرف): ثبت دائمی معرف، سهم از کارمزد پرداخت‌شده، کیف درآمد و تسویه.
+# ══════════════════════════════════════════════════════════════════
+
+class Referral(Base):
+    def setUp(self):
+        super().setUp()
+        self.gp.ensure_user(50, "ref50", "معرف")            # معرف: فقط وارد ربات شده، بدون سرمایه
+
+    def settle_member(self, uid=1, exits=(2654, 2647.5, 2651)):
+        gp = self.gp
+        day = None
+        for ex in exits:
+            s = self.signal()
+            gp.participate(uid, s["sid"])
+            gp.close_signal(s["sid"], ex, "manual", OWNER)
+            day = s["day"]
+        return gp.settle_day(day, OWNER)["invoices"][0]
+
+    def new_referred(self, uid=1, referrer=50):
+        gp = self.gp
+        gp.ensure_user(uid, f"user{uid}", f"عضو {uid}")
+        self.assertTrue(gp.bind_referrer(uid, referrer))
+        gp.reg_begin(uid)
+        gp.reg_balance(uid, "250"); gp.reg_lot(uid, "0.10")
+        gp.reg_video(uid, "fid", "uq", 12); gp.reg_consent(uid)
+        return gp.approve_user(uid, OWNER)
+
+    def test_referrer_is_permanent_and_single(self):
+        gp = self.gp
+        gp.ensure_user(51, "r51", "معرف دوم")
+        gp.ensure_user(1, "u1", "عضو")
+        self.assertTrue(gp.bind_referrer(1, 50))
+        self.assertFalse(gp.bind_referrer(1, 51))             # تغییر معرف ممنوع
+        self.assertEqual(gp.get_user(1)["referrer"], 50)
+
+    def test_no_self_unknown_late_or_mutual_referral(self):
+        gp = self.gp
+        gp.ensure_user(1, "u1", "عضو")
+        self.assertFalse(gp.bind_referrer(1, 1))               # خودمعرفی
+        self.assertFalse(gp.bind_referrer(1, 999))             # معرف ناشناس
+        gp.reg_begin(1)
+        self.assertFalse(gp.bind_referrer(1, 50))              # بعد از شروع ثبت‌نام دیر است
+        gp.ensure_user(2, "u2", "عضو ۲")
+        self.assertTrue(gp.bind_referrer(2, 50))
+        self.assertFalse(gp.bind_referrer(50, 2))              # دوطرفه نمی‌شود
+
+    def test_registered_member_cannot_get_referrer(self):
+        gp = self.gp
+        self.member(3)
+        self.assertFalse(gp.bind_referrer(3, 50))
+
+    def test_share_is_pending_until_fee_paid_then_payable_then_paid(self):
+        gp = self.gp
+        self.new_referred(1)
+        inv = self.settle_member(1)                            # کارمزد ۵ دلار (۲۰٪ از ۲۵)
+        self.assertEqual(inv["amount"], 5.0)
+        st = gp.referral_stats(50)
+        self.assertEqual((st["invited"], st["active"], st["pending"], st["payable"], st["paid"]),
+                         (1, 1, D("1.00"), D("0.00"), D("0.00")))        # ۲۰٪ از ۵ = ۱
+        gp.mark_paid(inv["invoice_id"], OWNER, "ok")
+        st = gp.referral_stats(50)
+        self.assertEqual((st["pending"], st["payable"]), (D("0.00"), D("1.00")))
+        self.assertEqual(gp.payout_referrer(50, OWNER), D("1.00"))
+        st = gp.referral_stats(50)
+        self.assertEqual((st["payable"], st["paid"]), (D("0.00"), D("1.00")))
+        with self.assertRaises(gp.GoldError) as cm:
+            gp.payout_referrer(50, OWNER)
+        self.assertEqual(cm.exception.key, "ref_nothing_payable")
+
+    def test_no_share_without_fee_or_without_referrer(self):
+        gp = self.gp
+        self.new_referred(1)
+        self.member(2)                                         # بدون معرف
+        day = None
+        for uid, ex in ((1, 2645), (2, 2654)):                 # عضو ۱ ضرر می‌کند ⇒ کارمزد صفر
+            s = self.signal()
+            gp.participate(uid, s["sid"]); gp.close_signal(s["sid"], ex, "manual", OWNER)
+            day = s["day"]
+        gp.settle_day(day, OWNER)
+        self.assertEqual(gp.storage.referral_earnings.count({}), 0)
+
+    def test_share_percent_is_setting_and_frozen_on_entry(self):
+        gp = self.gp
+        self.new_referred(1)
+        gp.set_setting("referral_pct", "50", OWNER)
+        self.settle_member(1)
+        self.assertEqual(gp.storage.referral_earnings.get({})["amount"], 2.5)
+        gp.set_setting("referral_pct", "10", OWNER)
+        self.assertEqual(gp.storage.referral_earnings.get({})["pct"], 50.0)
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("referral_pct", "101", OWNER)
+
+    def test_disabled_switch_stops_new_links_and_shares(self):
+        gp = self.gp
+        gp.set_setting("referral_enabled", "0", OWNER)
+        gp.ensure_user(1, "u1", "عضو")
+        self.assertFalse(gp.bind_referrer(1, 50))
+
+    def test_one_share_per_invoice(self):
+        gp = self.gp
+        self.new_referred(1)
+        inv = self.settle_member(1)
+        gp.accrue_referral(inv)                                # اجرای دوباره بی‌اثر است
+        self.assertEqual(gp.storage.referral_earnings.count({}), 1)
+
+
+class ReferralBot(BotBase):
+    def test_start_link_binds_and_notifies_referrer(self):
+        gp = self.gp
+        self.cmd(gp.cmd_start, 50, "/start")
+        self.cmd(gp.cmd_start, 7, "/start ref_50", ["ref_50"])
+        self.assertEqual(gp.get_user(7)["referrer"], 50)
+        self.assertIn(gp.t("ref_joined_dm"), self.bot.texts(50))
+
+    def test_referral_screen_for_user_without_trader_membership(self):
+        gp = self.gp
+        self.cmd(gp.cmd_start, 50, "/start")
+        self.click(50, "m:ref")
+        text = self.bot.texts(50)[-1]
+        self.assertIn("start=ref_50", text)
+        self.assertIn("دعوت‌شده‌ها", text)
+
+    def test_invite_command_and_withdraw_request(self):
+        gp = self.gp
+        self.cmd(gp.cmd_start, 50, "/start")
+        self.cmd(gp.cmd_invite, 50, "/invite")
+        self.assertIn("start=ref_50", self.bot.texts(50)[-1])
+        self.click(50, "ref:withdraw")                         # هنوز مبلغی نیست
+        self.assertIn(gp.t("ref_withdraw_none"), self.bot.texts(50))
+        gp.storage.referral_earnings.insert({"eid": "R-1", "referrer": 50, "referred": 7, "invoice_id": "INV-X",
+                                             "day": "2026-11-30", "fee": 5.0, "pct": 20.0, "amount": 1.0,
+                                             "status": "payable", "created_at": gp.now_iso()})
+        self.click(50, "ref:withdraw")
+        self.assertIn(gp.t("ref_withdraw_sent"), self.bot.texts(50))
+        self.assertTrue(any("درخواست برداشت" in m for m in self.bot.texts(OWNER)))
+
+    def test_admin_panel_lists_referrers_and_pays_out(self):
+        gp = self.gp
+        gp.ensure_user(50, "r50", "معرف")
+        gp.storage.referral_earnings.insert({"eid": "R-1", "referrer": 50, "referred": 7, "invoice_id": "INV-X",
+                                             "day": "2026-11-30", "fee": 5.0, "pct": 20.0, "amount": 1.0,
+                                             "status": "payable", "created_at": gp.now_iso()})
+        self.click(OWNER, "adm:ref")
+        self.assertIn("50", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, "adm:rfp:50")
+        self.assertEqual(gp.referral_stats(50)["paid"], D("1.00"))
+        self.assertTrue(any("تسویه شد" in m for m in self.bot.texts(50)))
+
+    def test_reviewer_cannot_open_referral_admin(self):
+        self.click(REVIEWER, "adm:ref")
+        self.assertIn(self.gp.t("no_permission"), self.bot.texts(REVIEWER))
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)

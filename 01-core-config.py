@@ -106,6 +106,9 @@ SETTINGS_SCHEMA = {
     # استثنا
     "exception_claim_hours":  ("int", 48,  "حداکثر فاصله ثبت ادعا از انتشار سیگنال (ساعت)"),
     "exception_review_hours": ("int", 72,  "مهلت رسیدگی ادمین به هر ادعا (ساعت)"),
+    # دعوت و درآمد (معرف)
+    "referral_enabled":  ("bool",   True,  "فعال‌بودن سیستم دعوت و درآمد معرف"),
+    "referral_pct":      ("float",  20.0,  "درصد سهم معرف از کارمزد پرداخت‌شده‌ی تریدر معرفی‌شده"),
     # پشتیبانی
     "support_contact":   ("str",    SUPPORT_CONTACT, "شناسه یا لینک پشتیبانی"),
 }

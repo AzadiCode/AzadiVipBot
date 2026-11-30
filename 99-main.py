@@ -5,6 +5,7 @@
 
 USER_COMMANDS = {
     "start": cmd_start, "menu": cmd_menu, "help": cmd_help, "cancel": cmd_cancel,
+    "invite": cmd_invite,
 }
 
 # فرمان → (تابع، مجوز لازم)

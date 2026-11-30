@@ -96,6 +96,8 @@ def panel_home(uid: int):
     if owner:
         third.append((_badge(BTN["a_invoices"], inv_n), "adm:inv"))
     rows.append(third)
+    if owner:
+        rows.append([(BTN["a_referrals"], "adm:ref")])
     last = [(BTN["a_reports"], "adm:reports")] if owner else []
     last.append((BTN["a_help"], "adm:help"))
     rows.append(last)
@@ -533,6 +535,10 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         inv = mark_paid(p[1], uid, "via button")
         await safe_send(bot, inv["uid"], t("invoice_paid_dm", invoice_id=inv["invoice_id"]))
         return await safe_send(bot, uid, t("a_paid_ok", invoice_id=inv["invoice_id"]), kb(_nav("adm:inv")))
+
+    # ── معرف‌ها و تسویه‌ی سهم معرف (فایل 15) ──
+    if act in ("ref", "rfp"):
+        return await cb_admin_referrals(update, ctx, uid, p)
 
     # ── گزارش‌ها و سیستم (فایل 14) ──
     if act in ("reports", "rep7", "rep30"):

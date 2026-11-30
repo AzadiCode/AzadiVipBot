@@ -144,6 +144,12 @@ BTN = {
     "a_m_suspended": "تعلیق‌شده",
     "a_m_rejected": "ردشده",
     "a_m_all": "همه",
+    # دعوت و درآمد
+    "ref_menu": "دعوت و درآمد",
+    "ref_share": "ارسال لینک دعوت",
+    "ref_withdraw": "درخواست برداشت",
+    "a_referrals": "معرف‌ها و سهم‌ها",
+    "a_ref_payout": "ثبت تسویه سهم معرف",
 }
 
 # رنگ دکمه‌ها (فقط همین سه رنگ را تلگرام پشتیبانی می‌کند؛ دکمه‌ی بدون رنگ = پیش‌فرض/خاکستری).
@@ -161,6 +167,8 @@ BTN_STYLE = {
     "support": "primary", "report_issue": "primary", "req_lot": "primary", "req_balance": "primary",
     "a_recheck": "primary", "a_evidence": "primary", "a_new_signal": "primary", "a_close_sig": "primary",
     "a_settle": "primary", "a_close_day": "primary",
+    "ref_menu": "primary", "ref_share": "primary", "ref_withdraw": "success",
+    "a_referrals": "primary", "a_ref_payout": "success",
     "a_buy": "success", "a_sell": "danger", "a_img_add": "primary", "a_img_change": "primary",
 }
 # متن دکمه‌ها عمداً بدون پیشوند تزئینی نگه داشته می‌شود؛ نشانه‌های متنی در بدنه پیام‌ها
@@ -698,6 +706,46 @@ TEXTS = {
     "a_request_result_no": "تأیید نشد",
     "request_note_default": "برای توضیح بیشتر، با پشتیبانی در ارتباط باش.",
     "a_evidence_caption": "مدرک گزارش {eid}",
+
+    # دعوت و درآمد (معرف)
+    "ref_home": (
+        "<b>✦ دعوت و درآمد</b>\n\n"
+        "تریدر جدید رو با لینک اختصاصی خودت دعوت کن. وقتی کارمزد اون تریدر پرداخت بشه، {pct} از کارمزد دریافتی مجموعه "
+        "به‌عنوان سهم معرف برای تو ثبت می‌شه. برای این کار نیازی به سرمایه معاملاتی نداری و چیزی از سود یا هزینه‌ی تریدر کم نمی‌شه.\n\n"
+        "<b>◆ لینک اختصاصی تو</b>\n{link}\n\n"
+        "<b>◆ گزارش دعوت‌ها</b>\n"
+        "دعوت‌شده‌ها: {invited}\n"
+        "تریدرهای فعال: {active}\n\n"
+        "<b>◆ درآمد معرفی</b>\n"
+        "در انتظار پرداخت کارمزد: {pending}\n"
+        "قابل برداشت: {payable}\n"
+        "پرداخت‌شده: {paid}\n\n"
+        "<b>◆ قوانین</b>\n"
+        "— فقط معرفی مستقیم حساب می‌شه.\n"
+        "— فقط کارمزد واقعی و پرداخت‌شده مبنای سهم معرفه؛ ثبت‌نام یا عضوگیری به‌تنهایی درآمد نداره.\n"
+        "— هر تریدر فقط یک معرف داره و بعد از ثبت‌نام قابل تغییر نیست."
+    ),
+    "ref_disabled": "— سیستم دعوت و درآمد فعلاً غیرفعاله.",
+    "ref_no_link": "فعلاً در دسترس نیست؛ کمی بعد دوباره سر بزن",
+    "ref_share_text": "با این لینک وارد Azadi Vip شو",
+    "ref_joined_dm": "<b>◆ یک کاربر جدید با لینک اختصاصی تو وارد ربات شد.</b>",
+    "ref_withdraw_sent": "✓ درخواست برداشتت ثبت شد. بعد از بررسی، مدیریت برای تسویه باهات هماهنگ می‌کنه.",
+    "ref_withdraw_none": "— فعلاً مبلغ قابل برداشتی نداری.",
+    "ref_paid_dm": "<b>✓ سهم معرفی‌ات تسویه شد</b>\n\nمبلغ: {amount}",
+    "ref_nothing_payable": "! برای این معرف مبلغ قابل تسویه‌ای وجود نداره.",
+    "a_ref_request": "<b>◆ درخواست برداشت سهم معرف</b>\n\nشناسه: {uid}\nنام: {name}\nقابل برداشت: {amount}",
+    "a_ref_panel": (
+        "<b>✦ معرف‌ها و سهم‌ها</b>\n\n"
+        "دعوت‌شده‌ها: {invited}\n"
+        "در انتظار پرداخت کارمزد: {pending}\n"
+        "قابل برداشت: {payable}\n"
+        "پرداخت‌شده: {paid}\n\n"
+        "{lines}"
+    ),
+    "a_ref_empty": "هنوز سهمی برای هیچ معرفی ثبت نشده.",
+    "a_ref_line": "◆ {uid} — دعوت {invited} · قابل برداشت {payable} · در انتظار {pending} · پرداخت‌شده {paid}",
+    "a_ref_pay_btn": "تسویه {uid} · {amount}",
+    "a_ref_paid_ok": "✓ تسویه سهم معرف {uid} به مبلغ {amount} ثبت شد.",
 }
 
 
@@ -717,5 +765,6 @@ COMMAND_DESC = {
     "settings": "تنظیمات", "set": "تغییر تنظیم", "ledger": "راستی‌آزمایی دفترکل", "audit": "رویدادهای ثبت‌شده",
     "members": "فهرست اعضا", "report": "گزارش عملکرد بازه", "signalreport": "کارنامه سیگنال",
     "userhistory": "سوابق عضو", "exportday": "خروجی CSV عملکرد روز",
+    "invite": "دعوت و درآمد",
 }
 COMMAND_DESC = {k: _latin_digits(v) for k, v in COMMAND_DESC.items()}

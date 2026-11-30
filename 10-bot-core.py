@@ -92,6 +92,7 @@ def main_menu_kb() -> InlineKeyboardMarkup:
     return kb(
         [(BTN["signals_menu"], "m:signals_menu"), (BTN["performance_menu"], "m:performance_menu")],
         [(BTN["account"], "m:acct"), (BTN["help_menu"], "m:help_menu")],
+        [(BTN["ref_menu"], "m:ref")],
     )
 
 def reg_start_kb() -> InlineKeyboardMarkup:
@@ -103,7 +104,7 @@ async def send_home(update: Update, u: dict):
         if step and step != "done":
             await show(update, t("reg_incomplete"), kb([(BTN["resume_reg"], "reg:resume")]))
         else:
-            await show(update, t("welcome"), reg_start_kb())
+            await show(update, t("welcome"), welcome_kb())
     elif v == "approved":
         await show(update, t("menu_title", status=VALIDATION_FA[v]), main_menu_kb())
     elif v == "pending":
@@ -144,6 +145,9 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if payload.startswith("sig_"):
         await handle_signal_click(update, ctx, payload[4:])
         return
+    if payload.startswith("ref_"):
+        await handle_referral_start(ctx.bot, u, payload[4:])
+        u = get_user(tu.id) or u
     await send_home(update, u)
 
 async def cmd_menu(update: Update, ctx: ContextTypes.DEFAULT_TYPE):

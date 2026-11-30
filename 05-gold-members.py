@@ -58,7 +58,7 @@ def set_setting(key: str, raw, actor: int):
             raise ValueError("بین ۰ تا ۲۳")
         if key == "lot_step" and val <= 0:
             raise ValueError("باید بزرگ‌تر از صفر باشد")
-        if key.startswith("fee_pct") and val is not None and not 0 <= val <= 100:
+        if (key.startswith("fee_pct") or key == "referral_pct") and val is not None and not 0 <= val <= 100:
             raise ValueError("بین ۰ تا ۱۰۰")
     except Exception as e:
         msg = str(e)
@@ -175,6 +175,7 @@ def _new_user(uid: int, username: str, full_name: str) -> dict:
         "consent_version": None, "submitted_at": None,
         "approved_at": None, "last_verified_at": None,
         "awaiting": None,                # ورودی بعدی مورد انتظار از این کاربر
+        "referrer": None, "referred_at": None,   # معرف مستقیم (یک‌بار ثبت می‌شود و تغییر نمی‌کند)
     }
 
 def ensure_user(uid: int, username: str = "", full_name: str = "") -> dict:
