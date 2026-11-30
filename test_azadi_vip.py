@@ -1695,5 +1695,95 @@ class ReferralBot(BotBase):
         self.click(REVIEWER, "adm:ref")
         self.assertIn(self.gp.t("no_permission"), self.bot.texts(REVIEWER))
 
+# ══════════════════════════════════════════════════════════════════
+# کارت گرافیکی سیگنال (16-signal-card)
+# ══════════════════════════════════════════════════════════════════
+class SignalCard(BotBase):
+    PNG = b"\x89PNG\r\n\x1a\n"
+    photo_update = SignalCardsAndPhotos.photo_update
+
+    def setUp(self):
+        super().setUp()
+        self.register_member(7)
+        self.click(OWNER, "adm:ap:7")                                                 # عضو تأییدشده
+        self.bot.sent.clear(); self.bot.markups.clear(); self.bot.photos.clear()
+
+    def draft(self, text="/newsignal\nbuy 2650.5\nsl 2645\ntp 2655 2660"):
+        self.cmd(self.gp.cmd_newsignal, OWNER, text)
+        return self.gp.storage.signals.get({})
+
+    def snap(self, **kw):
+        base = dict(sid="G261130-01", symbol="XAUUSD", direction="BUY", entry_low=2650.0, entry_high=2652.0,
+                    entry=2651.0, sl=2645.0, tps=[2655.0, 2660.0], notes="", version=1,
+                    valid_until="2026-11-30T10:30:00.000000Z", published_at="2026-11-30T09:30:00.000000Z")
+        return {**base, **kw}
+
+    def test_layout_keeps_gap_order_and_bounds(self):
+        gp = self.gp
+        prices = [D("2645"), D("2650.5"), D("2650.6"), D("2650.7"), D("2660")]       # سه سطح نزدیک هم
+        ys = gp.card_layout_ys(prices, 100, 700, 80)
+        order = sorted(range(5), key=lambda i: -prices[i])
+        for a, b in zip(order, order[1:]):
+            self.assertGreaterEqual(ys[b] - ys[a], 80)                                # برچسب‌ها روی هم نمی‌افتند
+        self.assertTrue(all(100 <= y <= 700 for y in ys))
+        self.assertEqual(gp.card_layout_ys([], 0, 10, 5), [])
+
+    def test_card_data_pips_rr_and_levels(self):
+        gp = self.gp
+        d = gp.card_data(self.snap(), with_prices=False)
+        self.assertEqual((d["risk_pips"], d["reward_pips"], d["rr"], d["buy"]), ("60", "90", "1:1.5", True))
+        self.assertEqual([lv["name"] for lv in d["levels"]], ["SL", "ENTRY", "TP1", "TP2"])
+        self.assertEqual(d["levels"][0]["pips"], "-60")
+        self.assertEqual(d["levels"][2]["rr"], "1:0.7")
+
+    def test_render_public_and_full_are_valid_png_and_differ(self):
+        gp = self.gp
+        pub, full = gp.make_card_png(self.snap(), False), gp.make_card_png(self.snap(), True)
+        for png in (pub, full):
+            self.assertTrue(png.startswith(self.PNG))
+        self.assertNotEqual(pub, full)
+        sell = gp.make_card_png(self.snap(direction="SELL", entry_low=2650.5, entry_high=2650.5, entry=2650.5,
+                                          sl=2656.0, tps=[2646.0, 2641.0]), True)
+        self.assertTrue(sell.startswith(self.PNG))
+
+    def test_broken_render_never_blocks(self):
+        gp = self.gp
+        self.assertIsNone(gp.make_card_png({"sid": "x"}, True))                       # داده‌ی ناقص ⇒ None، نه استثنا
+
+    def test_channel_gets_card_when_no_manual_image(self):
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        photo = [p for c, p in self.bot.photos if c == "-100123"]
+        self.assertEqual(len(photo), 1)
+        self.assertTrue(photo[0].startswith(self.PNG))
+        self.assertIn("1:0.8", self.bot.texts("-100123")[0])                          # کپشن متنی مثل قبل
+
+    def test_manual_image_has_priority_over_card(self):
+        gp = self.gp
+        run(gp.on_newsignal_photo(self.photo_update(OWNER, "/newsignal\nbuy 2650.5\nsl 2645\ntp 2655"), self.ctx()))
+        sig = gp.storage.signals.get({})
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        self.assertIn(("-100123", "IMG"), self.bot.photos)
+        self.assertFalse(any(isinstance(p, bytes) for c, p in self.bot.photos if c == "-100123"))
+
+    def test_switch_off_means_text_only(self):
+        gp = self.gp
+        gp.storage.settings.upsert({"key": "main"}, {"values": {"auto_card": False}})
+        gp._settings_cache.update(at=0.0, v=None)
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        self.assertEqual([p for c, p in self.bot.photos if c == "-100123"], [])
+        self.assertEqual(self.bot.sent[-1][0] if self.bot.sent else None, "msg")
+
+    def test_member_gets_full_card_on_participation(self):
+        gp = self.gp
+        sig = self.draft()
+        self.click(OWNER, f"adm:pub:{sig['sid']}")
+        self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sig['sid']}"])
+        mine = [p for c, p in self.bot.photos if c == 7]
+        self.assertTrue(mine and mine[-1].startswith(self.PNG))
+        self.assertTrue(any("2650.50" in m for m in self.bot.texts(7)))               # کارت متنی کامل هم می‌آید
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

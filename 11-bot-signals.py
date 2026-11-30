@@ -78,7 +78,7 @@ async def handle_signal_click(update: Update, ctx: ContextTypes.DEFAULT_TYPE, si
         sig = get_signal(sid) or {}
         await send_card(bot, chat, signal_detail_text(res["snapshot"], res["participation"]),
                         kb([(BTN["invoice"], "m:inv"), (BTN["archive"], "m:arch")], menu_button()),
-                        photo=sig.get("image_file_id"))
+                        photo=sig.get("image_file_id") or await card_for(res["snapshot"], with_prices=True))
         return
 
     simple = {
@@ -121,6 +121,8 @@ async def publish_to_channel(bot: Bot, sig: dict):
     text = channel_text(sig)
     markup = kb([(BTN["get_signal"], None, signal_link(sig["sid"]))])
     photo = sig.get("image_file_id") if sig.get("image_public", True) else None
+    if not sig.get("image_file_id"):                   # عکس دستی ندارد ⇒ کارت خودکار (قیمت‌ها طبق channel_show_levels)
+        photo = await card_for(sig, with_prices=bool(cfg().get("channel_show_levels")))
     try:
         msg = None
         if photo:

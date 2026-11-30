@@ -722,6 +722,10 @@ class FakeBot:
         self.sent.append(("msg", chat_id, text)); self.markups.append(reply_markup)
         return NS(message_id=len(self.sent))
 
+    async def send_photo(self, chat_id, photo, caption="", parse_mode=None, reply_markup=None):
+        self.sent.append(("photo", chat_id, caption)); self.markups.append(reply_markup)
+        return NS(message_id=len(self.sent))
+
     async def send_video(self, chat_id, fid, caption="", parse_mode=None, reply_markup=None):
         self.sent.append(("video", chat_id, caption)); return NS(message_id=1)
 
