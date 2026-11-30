@@ -667,7 +667,7 @@ class Maintenance(Base):
 
 
 class TextStandards(unittest.TestCase):
-    """بخش ۱۷: مخزن مرکزی متن، بدون ایموجی تزئینی، همه‌ی قالب‌ها قابل‌قالب‌بندی."""
+    """استاندارد نوشتار: فارسی روان، نشانه‌های متنی ظریف و بدون ایموجی رنگی."""
     def setUp(self):
         self.gp = fresh()
 
@@ -690,6 +690,15 @@ class TextStandards(unittest.TestCase):
     def test_button_lengths_fit_telegram(self):
         for k, v in self.gp.BTN.items():
             self.assertLessEqual(len(v), 40, k)
+
+    def test_buttons_have_no_automatic_glyph_prefix(self):
+        for key in ("main", "account", "signals_menu", "performance_menu", "help_menu", "get_signal"):
+            self.assertFalse(self.gp.BTN[key].startswith(("✓", "✕", "◆", "◇")), key)
+
+    def test_text_symbols_are_used_in_headings_and_highlights(self):
+        self.assertIn("✦", self.gp.t("welcome"))
+        self.assertIn("◆", self.gp.t("rules", version=self.gp.CONSENT_VERSION))
+        self.assertIn("!", self.gp.t("channel_signal", sid="GP-001", valid_until="12:00"))
 
     def test_html_escaping_of_user_values(self):
         self.assertIn("&lt;b&gt;", self.gp.t("a_done") + self.gp.t("a_ask_note_exc", eid="<b>"))
@@ -848,9 +857,23 @@ class EndToEnd(BotBase):
         gp = self.gp
         self.register_member(7)
         self.click(OWNER, "adm:ap:7")
-        for data in ("m:acct", "m:sigs", "m:arch", "m:rep", "m:inv", "m:req", "m:exc", "m:sup", "m:main"):
+        for data in ("m:signals_menu", "m:performance_menu", "m:help_menu", "m:rules",
+                     "m:acct", "m:sigs", "m:arch", "m:rep", "m:inv", "m:req", "m:exc", "m:sup", "m:main"):
             self.click(7, data)
         self.assertNotIn(gp.t("err_generic"), self.bot.texts(7))
+
+    def test_main_menu_has_four_clear_sections(self):
+        gp = self.gp
+        markup = gp.main_menu_kb()
+        rows = getattr(markup, "inline_keyboard", None)
+        if rows is None:  # سازگار با شبیه‌ساز تلگرام در تست‌ها
+            rows = markup if isinstance(markup, list) else markup.args[0]
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([len(row) for row in rows], [2, 2])
+        labels = [button.text if hasattr(button, "text") else button.args[0]
+                  for row in rows for button in row]
+        self.assertEqual(labels, [gp.BTN["signals_menu"], gp.BTN["performance_menu"],
+                                  gp.BTN["account"], gp.BTN["help_menu"]])
 
 
 class AdminCommands(BotBase):

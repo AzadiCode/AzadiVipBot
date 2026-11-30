@@ -15,14 +15,29 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await send_home(update, u)
     if data == "m:sup":
         c = cfg()["support_contact"]
-        return await show(update, t("support", contact=c) if c else t("support_empty"), kb(menu_button()))
+        return await show(update, t("support", contact=c) if c else t("support_empty"),
+                          kb([(BTN["help_menu"], "m:help_menu")], menu_button()))
     if data == "m:vid":
         return await show(update, t("revalidation_howto"), kb(menu_button()))
+    if data == "m:help_menu":
+        return await show(update, t("help_menu"),
+                          kb([(BTN["rules"], "m:rules")],
+                             [(BTN["report_issue"], "m:exc"), (BTN["support"], "m:sup")],
+                             menu_button()))
+    if data == "m:rules":
+        return await show(update, t("rules", version=CONSENT_VERSION),
+                          kb([(BTN["help_menu"], "m:help_menu")], menu_button()))
 
     # باقی بخش‌ها فقط برای عضو فعال/دارای سابقه
     if u["validation"] not in ("approved", "suspended") and data != "m:main":
         return await send_home(update, u)
 
+    if data == "m:signals_menu":
+        return await show(update, t("signals_menu"),
+                          kb([(BTN["active_signals"], "m:sigs"), (BTN["archive"], "m:arch")], menu_button()))
+    if data == "m:performance_menu":
+        return await show(update, t("performance_menu"),
+                          kb([(BTN["report"], "m:rep"), (BTN["invoice"], "m:inv")], menu_button()))
     if data == "m:acct":
         return await show_account(update, u)
     if data == "m:sigs":
@@ -69,12 +84,13 @@ async def show_account(update: Update, u: dict):
                          balance=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
                          lot=fmt_lot(u["lot"]), group=GROUP_FA.get(u.get("fee_group"), "—"),
                          pct=fmt_pct(u.get("fee_pct")), warnings=u.get("warnings", 0), pending=Raw(pending)),
-               kb(menu_button()))
+               kb([(BTN["recheck"], "m:req")], menu_button()))
 
 async def show_active_signals(update: Update, u: dict):
     sigs = active_signals()
     if not sigs:
-        return await show(update, t("signals_active_empty"), kb(menu_button()))
+        return await show(update, t("signals_active_empty"), kb([(BTN["archive"], "m:arch")],
+                                                                    [(BTN["signals_menu"], "m:signals_menu")], menu_button()))
     lines, rows = [], []
     for s in sigs:
         mine = storage.participations.get({"uid": u["uid"], "signal_id": s["sid"]})
@@ -82,18 +98,21 @@ async def show_active_signals(update: Update, u: dict):
         lines.append(t(key, sid=s["sid"], direction=DIRECTION_FA[s["direction"]]))
         if mine:
             rows.append([(f"{BTN['view_receipt']} {s['sid']}", f"sig:{s['sid']}")])
-    await show(update, t("signals_active_title") + "\n\n" + "\n".join(lines), kb(*rows, menu_button()))
+    await show(update, t("signals_active_title") + "\n\n" + "\n".join(lines),
+               kb(*rows, [(BTN["archive"], "m:arch")], [(BTN["signals_menu"], "m:signals_menu")], menu_button()))
 
 async def show_archive(update: Update, u: dict):
     parts = user_participations(u["uid"], 15)
     if not parts:
-        return await show(update, t("archive_empty"), kb(menu_button()))
+        return await show(update, t("archive_empty"),
+                          kb([(BTN["active_signals"], "m:sigs")], [(BTN["signals_menu"], "m:signals_menu")], menu_button()))
     lines = []
     for p in parts:
         res = fmt_pnl(p["result"]["net"]) if p.get("result") else t("archive_open")
         lines.append(t("archive_line", day=p["day"], sid=p["signal_id"], direction=p["direction"], result=res))
     rows = [[(f"{BTN['view_receipt']} {p['signal_id']}", f"sig:{p['signal_id']}")] for p in parts[:5]]
-    await show(update, t("archive_title", lines=Raw("\n".join(lines))), kb(*rows, menu_button()))
+    await show(update, t("archive_title", lines=Raw("\n".join(lines))),
+               kb(*rows, [(BTN["active_signals"], "m:sigs")], [(BTN["signals_menu"], "m:signals_menu")], menu_button()))
 
 async def show_report(update: Update, u: dict):
     uid = u["uid"]
@@ -110,7 +129,8 @@ async def show_report(update: Update, u: dict):
         lines = "\n".join(t("report_history_line", day=i["day"], net=fmt_pnl(i["net"]), fee=fmt_money(i["amount"]))
                           for i in invs)
         chunks.append(t("report_history_title", lines=Raw(lines)))
-    await show(update, "\n\n".join(chunks), kb([(BTN["invoice"], "m:inv")], menu_button()))
+    await show(update, "\n\n".join(chunks),
+               kb([(BTN["invoice"], "m:inv")], [(BTN["performance_menu"], "m:performance_menu")], menu_button()))
 
 def _inv_extra(inv: dict) -> str:
     s = cfg()
@@ -133,10 +153,12 @@ def invoice_text(inv: dict) -> str:
 async def show_invoice_list(update: Update, u: dict):
     invs = user_invoices(u["uid"], 8)
     if not invs:
-        return await show(update, t("invoice_list_empty"), kb(menu_button()))
+        return await show(update, t("invoice_list_empty"),
+                          kb([(BTN["report"], "m:rep")], [(BTN["performance_menu"], "m:performance_menu")], menu_button()))
     rows = [[(t("invoice_btn", day=i["day"], amount=fmt_money(i["amount"]), status=INVOICE_FA[i["status"]]).replace("&amp;", "&"),
               f"inv:{i['invoice_id']}")] for i in invs]
-    await show(update, t("invoice_list_title"), kb(*rows, menu_button()))
+    await show(update, t("invoice_list_title"),
+               kb(*rows, [(BTN["report"], "m:rep")], [(BTN["performance_menu"], "m:performance_menu")], menu_button()))
 
 async def show_invoice(update: Update, u: dict, invoice_id: str):
     inv = get_invoice(invoice_id)
@@ -145,7 +167,8 @@ async def show_invoice(update: Update, u: dict, invoice_id: str):
     rows = []
     if inv["status"] in ("Pending", "Overdue") and not inv.get("claimed_at"):
         rows.append([(BTN["pay_claim"], f"invpay:{invoice_id}")])
-    await show(update, invoice_text(inv), kb(*rows, [(BTN["invoice"], "m:inv")], menu_button()))
+    await show(update, invoice_text(inv),
+               kb(*rows, [(BTN["invoice"], "m:inv")], [(BTN["performance_menu"], "m:performance_menu")], menu_button()))
 
 async def claim_pay(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, invoice_id: str):
     res = claim_payment(invoice_id, u["uid"])
@@ -153,7 +176,8 @@ async def claim_pay(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, inv
         return await show(update, t("err_invoice_unknown"), kb(menu_button()))
     if res == "duplicate":
         return await show(update, t("pay_claim_dup"), kb(menu_button()))
-    await show(update, t("pay_claim_ok"), kb([(BTN["invoice"], "m:inv")], menu_button()))
+    await show(update, t("pay_claim_ok"),
+               kb([(BTN["invoice"], "m:inv")], [(BTN["performance_menu"], "m:performance_menu")], menu_button()))
     await notify_staff(ctx.bot, t("a_claim_alert", uid=u["uid"], invoice_id=invoice_id),
                        kb([(BTN["a_paid"], f"adm:paid:{invoice_id}")]), perm="*")
 

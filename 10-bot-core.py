@@ -74,11 +74,10 @@ def menu_button():
 # صفحه‌ی اصلی بر اساس وضعیت کاربر
 # ══════════════════════════════════════════════════════════════════════
 def main_menu_kb() -> InlineKeyboardMarkup:
+    """منوی اصلی خلوت؛ جزئیات هر بخش در زیرمنوی همان بخش قرار دارد."""
     return kb(
-        [(BTN["account"], "m:acct"), (BTN["active_signals"], "m:sigs")],
-        [(BTN["archive"], "m:arch"), (BTN["report"], "m:rep")],
-        [(BTN["invoice"], "m:inv"), (BTN["recheck"], "m:req")],
-        [(BTN["report_issue"], "m:exc"), (BTN["support"], "m:sup")],
+        [(BTN["signals_menu"], "m:signals_menu"), (BTN["performance_menu"], "m:performance_menu")],
+        [(BTN["account"], "m:acct"), (BTN["help_menu"], "m:help_menu")],
     )
 
 def reg_start_kb() -> InlineKeyboardMarkup:

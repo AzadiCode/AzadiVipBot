@@ -37,8 +37,8 @@ logging.basicConfig(
 log = logging.getLogger("GoldPass")
 
 PRODUCT_NAME = "GOLD PASS"
-PRODUCT_SPEC_VERSION = "1.1"
-CONSENT_VERSION = "1.0"          # با هر تغییر در متن قوانین عضویت، این عدد را بالا ببرید
+PRODUCT_SPEC_VERSION = "1.2"
+CONSENT_VERSION = "1.1"          # نسخه جدید متن قوانین و تعهدات عضویت
 
 
 # ══════════════════════════════════════════════════════════════════════
