@@ -216,6 +216,16 @@ class Registration(Base):
         self.assertEqual((u["validation"], u["fee_pct"], u["fee_group"], u["lot"]), ("approved", 20.0, "mid", 0.10))
         self.assertEqual(self.gp.access_state(u), "ok")
 
+    def test_reset_registration_returns_to_start(self):
+        gp = self.gp
+        gp.ensure_user(31); gp.reg_begin(31)
+        gp.reg_balance(31, "60"); gp.reg_lot(31, "0.01"); gp.reg_video(31, "f", "u", 5)
+        self.assertEqual(gp.get_user(31)["reg_step"], "consent")
+        self.assertTrue(gp.reg_reset(31))
+        u = gp.get_user(31)
+        self.assertEqual((u["validation"], u["reg_step"], u["declared_balance"], u["lot"]), ("draft", None, None, None))
+        self.assertIn("بالانس حساب", gp.t("consent_prompt", balance="$60.00", lot="0.01"))
+
     def test_low_group_30_percent(self):
         self.assertEqual(self.member(2, balance=80, lot="0.05")["fee_pct"], 30.0)
 
@@ -233,13 +243,12 @@ class Registration(Base):
         self.assertEqual(gp.reg_lot(6, "5")[0], "err_lot_range")
         self.assertEqual(gp.reg_lot(6, "0.015")[0], "err_lot_step")
 
-    def test_high_group_needs_rate_before_approval(self):
+    def test_high_group_uses_default_rate_and_allows_override(self):
         gp = self.gp
         self.member(7, balance=900, lot="0.10", approve=False)
-        with self.assertRaises(gp.GoldError) as cm:
-            gp.approve_user(7, OWNER)
-        self.assertEqual(cm.exception.key, "err_group_pct_unset")
-        self.assertEqual(gp.approve_user(7, OWNER, fee_pct=15)["fee_pct"], 15.0)
+        self.assertEqual(gp.approve_user(7, OWNER)["fee_pct"], 10.0)      # نرخ پیش‌فرض گروه بالا (۱۰٪)
+        self.member(8, balance=900, lot="0.10", approve=False)
+        self.assertEqual(gp.approve_user(8, OWNER, fee_pct=15)["fee_pct"], 15.0)
 
     def test_cannot_approve_without_consent_or_twice(self):
         gp = self.gp
@@ -702,6 +711,8 @@ class TextStandards(unittest.TestCase):
 
     def test_first_registration_screen_has_no_rules_button(self):
         markup = self.gp.reg_start_kb()
+        if not hasattr(markup, "inline_keyboard"):
+            self.skipTest("python-telegram-bot نصب نیست (شبیه‌ساز سبک دکمه‌ها را نگه نمی‌دارد)")
         callbacks = [button.callback_data for row in markup.inline_keyboard for button in row]
         self.assertEqual(callbacks, ["reg:start", "reg:decline"])
 

@@ -61,6 +61,7 @@ REQ_FA = {"lot": "تغییر لات ثابت", "balance": "به‌روزرسان
 BTN = {
     "start_reg": "شروع ثبت‌نام",
     "resume_reg": "ادامه ثبت‌نام",
+    "reset_reg": "ریست اطلاعات",
     "decline": "فعلاً تمایلی ندارم",
     "rules": "تعهدات و قوانین",
     "accept": "تأیید و ارسال درخواست",
@@ -157,7 +158,7 @@ BTN = {
 #   success = سبز (تأیید و اقدام اصلی)  |  danger = قرمز (رد، تعلیق، حذف)  |  primary = آبی (بخش‌ها و گزارش‌ها)
 # کلیدها همان کلیدهای BTN هستند؛ برای تغییر رنگ هر دکمه فقط همین‌جا را عوض کنید.
 BTN_STYLE = {
-    "start_reg": "success", "resume_reg": "success", "accept": "success", "get_signal": "success",
+    "start_reg": "success", "resume_reg": "success", "accept": "success", "reset_reg": "danger", "get_signal": "success",
     "pay_claim": "success", "a_approve": "success", "a_publish": "success", "a_paid": "success", "a_yes": "success",
     "a_settle_yes": "success",
     "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger",
@@ -315,7 +316,7 @@ TEXTS = {
         "<b>◆ بررسی نهایی اطلاعات</b>\n"
         "\n"
         "اطلاعات ثبت شده:\n"
-        "◆ موجودی اعلام‌شده: {balance}\n"
+        "◆ بالانس حساب: {balance}\n"
         "◆ لات ثابت: {lot}\n"
         "\n"
         "تعهدات و قوانین عضویت رو با دقت بخون و درخواستت رو برای بررسی ثبت کن."

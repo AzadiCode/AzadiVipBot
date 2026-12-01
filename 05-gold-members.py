@@ -274,6 +274,14 @@ def reg_begin(uid: int):
     if u["validation"] == "draft":
         patch_user(uid, reg_step="balance")
 
+def reg_reset(uid: int) -> bool:
+    """پاک‌کردن اطلاعات ثبت‌نام نیمه‌کاره تا کاربر از متن استارت دوباره شروع کند."""
+    u = need_user(uid)
+    if u["validation"] != "draft":
+        return False
+    patch_user(uid, reg_step=None, declared_balance=None, lot=None)
+    return True
+
 def reg_balance(uid: int, text: str):
     """None اگر موفق؛ وگرنه (کلید_خطا, پارامترها)."""
     n = norm_number(text)

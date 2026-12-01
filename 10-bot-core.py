@@ -95,6 +95,9 @@ def main_menu_kb() -> InlineKeyboardMarkup:
         [(BTN["ref_menu"], "m:ref")],
     )
 
+def reset_kb() -> InlineKeyboardMarkup:
+    return kb([(BTN["reset_reg"], "reg:reset")])
+
 def reg_start_kb() -> InlineKeyboardMarkup:
     return kb([(BTN["start_reg"], "reg:start")], [(BTN["decline"], "reg:decline")])
 
@@ -128,10 +131,10 @@ async def send_reg_prompt(update: Update, u: dict):
         await show(update, t("ask_lot", lot_min=fmt_lot(s["lot_min"]), lot_max=fmt_lot(s["lot_max"]),
                              lot_step=fmt_lot(s["lot_step"])))
     elif step == "video":
-        await show(update, t("ask_video"))
+        await show(update, t("ask_video"), reset_kb())
     elif step == "consent":
         await show(update, t("consent_prompt", balance=fmt_money(u["declared_balance"]), lot=fmt_lot(u["lot"])),
-                   kb([(BTN["rules"], "reg:rules")], [(BTN["accept"], "reg:accept")]))
+                   kb([(BTN["rules"], "reg:rules")], [(BTN["accept"], "reg:accept")], [(BTN["reset_reg"], "reg:reset")]))
     else:
         await send_home(update, u)
 
@@ -183,7 +186,7 @@ async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
         await show(update, t("declined"))
     elif action == "rules":
         rows = [[(BTN["start_reg"], "reg:start")]] if u["validation"] == "draft" and not u.get("reg_step") else \
-               [[(BTN["accept"], "reg:accept")]] if u.get("reg_step") == "consent" else []
+               [[(BTN["accept"], "reg:accept")], [(BTN["reset_reg"], "reg:reset")]] if u.get("reg_step") == "consent" else []
         await show(update, t("rules", version=CONSENT_VERSION), kb(*rows, menu_button()) if rows else None)
     elif action == "start":
         if u["validation"] != "draft":
@@ -192,6 +195,9 @@ async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
         await send_reg_prompt(update, get_user(uid))
     elif action == "resume":
         await send_reg_prompt(update, u)
+    elif action == "reset":
+        reg_reset(uid)
+        await send_home(update, get_user(uid))
     elif action == "accept":
         if u.get("reg_step") != "consent":
             return await send_home(update, u)
@@ -262,7 +268,7 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             return await safe_send(ctx.bot, tu.id, t(err[0], **err[1]))
         return await send_reg_prompt(update, get_user(tu.id))
     if step == "video":
-        return await safe_send(ctx.bot, tu.id, t("err_video_expected"))
+        return await safe_send(ctx.bot, tu.id, t("err_video_expected"), reset_kb())
     await send_home(update, u)
 
 async def on_video(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
