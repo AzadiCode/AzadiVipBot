@@ -756,6 +756,18 @@ class FakeBot:
         self.markups = []
         self.docs = []
         self.photos = []        # (chat_id, file_id)
+        self.non_members = set()    # کاربرهایی که عضو کانال نیستند (پیش‌فرض: همه عضو)
+        self.member_error = False   # شبیه‌سازی «ربات ادمین کانال نیست»
+        self.chat_calls = 0
+
+    async def get_chat_member(self, chat_id, user_id):
+        if self.member_error:
+            raise self_telegram_error("Forbidden: bot is not a member of the channel chat")
+        return NS(status="left" if user_id in self.non_members else "member", is_member=False)
+
+    async def get_chat(self, chat_id):
+        self.chat_calls += 1
+        return NS(username="azadi_channel", invite_link=None)
 
     async def send_message(self, chat_id, text, parse_mode=None, reply_markup=None, disable_web_page_preview=None):
         self.sent.append(("msg", chat_id, text)); self.markups.append(reply_markup)
@@ -777,8 +789,13 @@ class FakeBot:
 
 
 class Query:
-    def __init__(self, data): self.data, self.message = data, None
-    async def answer(self, *a, **k): pass
+    def __init__(self, data):
+        self.data, self.message, self.answers = data, None, []
+    async def answer(self, *a, **k): self.answers.append((a, k))
+
+
+def self_telegram_error(msg):
+    return load().TelegramError(msg)
 
 
 def run(coro):
@@ -816,6 +833,98 @@ class BotBase(unittest.TestCase):
         self.say(uid, balance); self.say(uid, lot)
         run(gp.on_video(self.update(uid, video=True), self.ctx()))
         self.click(uid, "reg:accept")
+
+
+class BotForcedJoin(BotBase):
+    """عضویت اجباری: بدون عضویت در کانال، ثبت‌نام شروع نمی‌شود."""
+
+    def setUp(self):
+        super().setUp()
+        self.buttons = []                       # (متن, callback_data, url) همه‌ی دکمه‌های ساخته‌شده
+        outer, real = self, self.gp.InlineKeyboardButton
+
+        class Rec:
+            def __init__(self, text, callback_data=None, url=None, **kw):
+                outer.buttons.append((text, callback_data, url))
+        self.gp.InlineKeyboardButton = Rec
+        self.addCleanup(setattr, self.gp, "InlineKeyboardButton", real)
+
+    def _url_buttons(self):
+        return [u for _t, _c, u in self.buttons if u]
+
+    def test_non_member_cannot_start_registration(self):
+        gp = self.gp
+        self.bot.non_members.add(30)
+        self.cmd(gp.cmd_start, 30, "/start"); self.click(30, "reg:start")
+        self.assertIn(gp.t("join_required"), self.bot.texts(30))
+        self.assertNotIn(gp.t("ask_balance"), self.bot.texts(30))
+        self.assertIsNone(gp.get_user(30).get("reg_step"))          # مرحله‌ای شروع نشده
+        self.assertIn("https://t.me/azadi_channel", self._url_buttons())
+
+    def test_after_joining_check_button_starts_registration(self):
+        gp = self.gp
+        self.bot.non_members.add(31)
+        self.cmd(gp.cmd_start, 31, "/start"); self.click(31, "reg:start")
+        self.bot.non_members.discard(31)                             # کاربر عضو کانال شد
+        self.click(31, "reg:joined")
+        self.assertEqual(gp.get_user(31)["reg_step"], "balance")
+        self.assertIn(gp.t("ask_balance"), self.bot.texts(31))
+
+    def test_check_button_still_not_member_shows_alert_and_blocks(self):
+        gp = self.gp
+        self.bot.non_members.add(32)
+        self.cmd(gp.cmd_start, 32, "/start")
+        upd = self.update(32, data="reg:joined")
+        run(gp.on_callback(upd, self.ctx()))
+        self.assertEqual(upd.callback_query.answers, [((gp.t("join_still_missing"),), {"show_alert": True})])
+        self.assertIsNone(gp.get_user(32).get("reg_step"))
+
+    def test_typed_steps_blocked_for_user_who_left_midway(self):
+        gp = self.gp
+        self.cmd(gp.cmd_start, 33, "/start"); self.click(33, "reg:start")
+        self.bot.non_members.add(33)                                 # وسط ثبت‌نام از کانال خارج شد
+        self.say(33, "250")
+        self.assertIsNone(gp.get_user(33)["declared_balance"])
+        self.assertIn(gp.t("join_required"), self.bot.texts(33))
+        self.bot.non_members.discard(33)
+        self.say(33, "250")
+        self.assertEqual(gp.get_user(33)["declared_balance"], 250.0)
+
+    def test_resume_and_final_accept_are_gated(self):
+        gp = self.gp
+        self.cmd(gp.cmd_start, 34, "/start"); self.click(34, "reg:start"); self.say(34, "250")
+        self.bot.non_members.add(34)
+        self.bot.sent.clear()
+        self.click(34, "reg:resume")
+        self.assertEqual(self.bot.texts(34), [gp.t("join_required")])      # فقط پیام عضویت؛ پرسش لات نیامد
+
+    def test_member_registers_normally(self):
+        gp = self.gp
+        self.register_member(35)
+        self.assertEqual(gp.get_user(35)["validation"], "pending")
+
+    def test_switch_off_or_no_channel_disables_gate(self):
+        gp = self.gp
+        self.bot.non_members.add(36)
+        gp.set_setting("force_join_enabled", "0", OWNER)
+        self.cmd(gp.cmd_start, 36, "/start"); self.click(36, "reg:start")
+        self.assertEqual(gp.get_user(36)["reg_step"], "balance")
+
+    def test_membership_check_failure_does_not_lock_everyone(self):
+        gp = self.gp
+        self.bot.member_error = True                                 # ربات ادمین کانال نیست
+        self.cmd(gp.cmd_start, 37, "/start"); self.click(37, "reg:start")
+        self.assertEqual(gp.get_user(37)["reg_step"], "balance")
+
+    def test_custom_channel_link_setting_validated_and_used(self):
+        gp = self.gp
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("channel_link", "not a link", OWNER)
+        gp.set_setting("channel_link", "@mychannel", OWNER)
+        self.bot.non_members.add(38)
+        self.cmd(gp.cmd_start, 38, "/start"); self.click(38, "reg:start")
+        self.assertIn("https://t.me/mychannel", self._url_buttons())
+        self.assertEqual(self.bot.chat_calls, 0)
 
 
 class BotRegistration(BotBase):
@@ -1723,14 +1832,16 @@ class ReferralBot(BotBase):
         self.cmd(gp.cmd_start, 50, "/start")
         self.click(50, "m:ref")
         text = self.bot.texts(50)[-1]
-        self.assertIn("start=ref_50", text)
+        self.assertNotIn("start=ref_50", text)
         self.assertIn("تریدرهای معرفی‌شده", text)
+        self.click(50, "ref:banner")
+        self.assertTrue(any("start=ref_50" in m for m in self.bot.texts(50)))
 
     def test_invite_command_and_withdraw_request(self):
         gp = self.gp
         self.cmd(gp.cmd_start, 50, "/start")
         self.cmd(gp.cmd_invite, 50, "/invite")
-        self.assertIn("start=ref_50", self.bot.texts(50)[-1])
+        self.assertIn(gp.t("ref_home", pct="20٪", invited=0, active=0, pending="$0.00", payable="$0.00", paid="$0.00"), self.bot.texts(50)[-1])
         self.click(50, "ref:withdraw")                         # هنوز مبلغی نیست
         self.assertIn(gp.t("ref_withdraw_none"), self.bot.texts(50))
         gp.storage.referral_earnings.insert({"eid": "R-1", "referrer": 50, "referred": 7, "invoice_id": "INV-X",

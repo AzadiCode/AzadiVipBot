@@ -718,6 +718,12 @@ class FakeBot:
         self.markups = []
         self.docs = []
 
+    async def get_chat_member(self, chat_id, user_id):      # عضویت اجباری: همه عضو کانال حساب می‌شوند
+        return NS(status="member", is_member=True)
+
+    async def get_chat(self, chat_id):
+        return NS(username="azadi_channel", invite_link=None)
+
     async def send_message(self, chat_id, text, parse_mode=None, reply_markup=None, disable_web_page_preview=None):
         self.sent.append(("msg", chat_id, text)); self.markups.append(reply_markup)
         return NS(message_id=len(self.sent))

@@ -60,6 +60,7 @@ OWNER_IDS = _ids(os.environ.get("ADMIN_IDS", ""))        # دسترسی کامل
 REVIEWER_IDS = _ids(os.environ.get("REVIEWER_IDS", ""))  # اعتبارسنجی، استثنا، درخواست‌ها
 CHANNEL_ID = os.environ.get("AZADI_CHANNEL_ID", os.environ.get("GOLD_CHANNEL_ID", "")).strip()  # نام قدیمی برای سازگاری پذیرفته می‌شود
 SUPPORT_CONTACT = os.environ.get("SUPPORT_CONTACT", "").strip()
+CHANNEL_JOIN_LINK = os.environ.get("CHANNEL_JOIN_LINK", "").strip()   # لینک عضویت کانال (برای کانال خصوصی؛ کانال عمومی خودکار از یوزرنیم ساخته می‌شود)
 BOT_USERNAME = os.environ.get("BOT_USERNAME", "").strip().lstrip("@")   # در استارت از get_me پر می‌شود
 
 # نقش‌ها → مجوزها (سطح‌بندی دسترسی ادمین‌ها، بخش ۱۸ مشخصات)
@@ -124,6 +125,9 @@ SETTINGS_SCHEMA = {
     "referral_photo":   ("str",    "",    "شناسه‌ی فایل عکس بنر دعوت. با دستور /invitephoto تنظیم می‌شه؛ دستی عوضش نکن (حذف: /invitephoto off)"),
     "referral_enabled":  ("bool",   True,  "فعال‌بودن بخش همکاری و درآمد (معرف)"),
     "referral_pct":      ("float",  20.0,  "درصد سهم معرف از کارمزد پرداخت‌شده‌ی تریدر معرفی‌شده"),
+    # عضویت اجباری در کانال
+    "force_join_enabled": ("bool", True, "عضویت اجباری: کاربر تا در کانال (AZADI_CHANNEL_ID) عضو نشده نمی‌تواند ثبت‌نام را شروع یا ادامه دهد. بدون AZADI_CHANNEL_ID اثری ندارد. مثال: /set force_join_enabled 0"),
+    "channel_link":       ("str",   CHANNEL_JOIN_LINK, "لینک دکمه‌ی عضویت در کانال (مثلاً https://t.me/mychannel یا لینک دعوت کانال خصوصی)؛ خالی (-) = برای کانال عمومی خودکار از یوزرنیم ساخته می‌شود"),
     # پشتیبانی
     "support_contact":   ("str",    SUPPORT_CONTACT, "شناسه یا لینک پشتیبانی"),
 }
@@ -140,6 +144,8 @@ SETTINGS_GROUPS = [
      ["timezone", "day_start_hour"]),
     ("signal", "سیگنال", "مهلت دریافت سیگنال",
      ["signal_valid_min"]),
+    ("join", "عضویت اجباری", "شرط عضویت در کانال قبل از ثبت‌نام",
+     ["force_join_enabled", "channel_link"]),
     ("channel", "پست کانال", "چی توی کانال منتشر می‌شه. راهنما: /cardhelp",
      ["channel_post_mode", "channel_show_levels", "channel_notice_text"]),
     ("card", "کارت گرافیکی", "ظاهر و زبان و متن کارت سیگنال. راهنما: /cardhelp",

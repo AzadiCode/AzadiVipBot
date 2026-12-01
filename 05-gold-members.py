@@ -48,7 +48,7 @@ def _coerce_setting(typ: str, raw):
 
 _CLEARABLE_TEXT_SETTINGS = {                       # متن‌های دلخواه: «-» یعنی برگشت به پیش‌فرض؛ مقدار = حداکثر طول
     "channel_notice_text": 700, "card_notice_title": 28, "card_notice_note": 170,
-    "card_notice_cta": 34, "card_notice_warn": 190,
+    "card_notice_cta": 34, "card_notice_warn": 190, "channel_link": 200,
 }
 
 
@@ -66,6 +66,8 @@ def set_setting(key: str, raw, actor: int):
             val = ""
         if key in _CLEARABLE_TEXT_SETTINGS and len(val) > _CLEARABLE_TEXT_SETTINGS[key]:
             raise ValueError(f"حداکثر {_CLEARABLE_TEXT_SETTINGS[key]} نویسه")
+        if key == "channel_link" and val and not re.match(r"^(https?://)?t\.me/\S+$|^@\w{4,}$", val):
+            raise ValueError("لینک t.me یا @یوزرنیم کانال")
         if key == "channel_post_mode" and val not in ("notice", "teaser"):
             raise ValueError("فقط notice یا teaser")
         if key == "card_lang" and val not in ("fa", "en", "mix"):

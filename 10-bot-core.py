@@ -180,6 +180,82 @@ async def cmd_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 # ══════════════════════════════════════════════════════════════════════
+# عضویت اجباری در کانال
+# ══════════════════════════════════════════════════════════════════════
+_JOINED_STATUSES = {"member", "administrator", "creator"}
+_chan_link_cache = {"url": None}
+
+
+def force_join_enabled() -> bool:
+    """عضویت اجباری فقط وقتی معنا دارد که کانال تنظیم شده باشد و ادمین آن را خاموش نکرده باشد."""
+    return bool(CHANNEL_ID) and bool(cfg().get("force_join_enabled"))
+
+
+async def channel_membership(bot: Bot, uid: int) -> Optional[bool]:
+    """True = عضو است | False = عضو نیست | None = بررسی ممکن نشد (مثلاً ربات ادمین کانال نیست).
+    در حالت None کاربر معطل نمی‌شود (خطای تنظیمات نباید ثبت‌نام همه را قفل کند)، ولی در لاگ هشدار می‌ماند."""
+    if not CHANNEL_ID:
+        return None
+    try:
+        cm = await bot.get_chat_member(CHANNEL_ID, uid)
+    except TelegramError as e:
+        log.warning(f"بررسی عضویت کانال برای {uid} ممکن نشد (ربات باید ادمین کانال باشد): {e}")
+        return None
+    status = str(getattr(cm, "status", "") or "")
+    if status in _JOINED_STATUSES:
+        return True
+    if status == "restricted":                       # محدودشده‌ای که هنوز عضو کانال است
+        return bool(getattr(cm, "is_member", False))
+    return False                                     # left / kicked / ناشناخته
+
+
+def _normalize_join_link(raw: str) -> str:
+    raw = (raw or "").strip()
+    if raw.startswith("@"):
+        return "https://t.me/" + raw[1:]
+    if raw.startswith("t.me/"):
+        return "https://" + raw
+    return raw
+
+
+async def channel_join_url(bot: Bot) -> Optional[str]:
+    """لینک دکمه‌ی عضویت: اول تنظیم channel_link؛ وگرنه از یوزرنیم یا لینک دعوت کانال (کش می‌شود)."""
+    custom = _normalize_join_link(str(cfg().get("channel_link") or ""))
+    if custom:
+        return custom
+    if _chan_link_cache["url"]:
+        return _chan_link_cache["url"]
+    if str(CHANNEL_ID).startswith("@"):
+        _chan_link_cache["url"] = "https://t.me/" + str(CHANNEL_ID)[1:]
+        return _chan_link_cache["url"]
+    try:
+        chat = await bot.get_chat(CHANNEL_ID)
+    except TelegramError as e:
+        log.warning(f"خواندن اطلاعات کانال ناموفق بود: {e}")
+        return None
+    uname = getattr(chat, "username", None)
+    url = f"https://t.me/{uname}" if uname else (getattr(chat, "invite_link", None) or None)
+    _chan_link_cache["url"] = url
+    return url
+
+
+def join_kb(url: Optional[str]) -> InlineKeyboardMarkup:
+    rows = [[(BTN["join_channel"], None, url)]] if url else []
+    rows.append([(BTN["join_check"], "reg:joined")])
+    return kb(*rows)
+
+
+async def require_channel(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> bool:
+    """True = ادامه بده | False = کاربر عضو نیست و پیام «اول عضو کانال شو» نمایش داده شد."""
+    if not force_join_enabled():
+        return True
+    if await channel_membership(ctx.bot, update.effective_user.id) is not False:
+        return True
+    await show(update, t("join_required"), join_kb(await channel_join_url(ctx.bot)))
+    return False
+
+
+# ══════════════════════════════════════════════════════════════════════
 # ثبت‌نام
 # ══════════════════════════════════════════════════════════════════════
 async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
@@ -194,9 +270,31 @@ async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
     elif action == "start":
         if u["validation"] != "draft":
             return await send_home(update, u)
+        if not await require_channel(update, ctx):          # عضویت اجباری: بدون عضویت در کانال ثبت‌نام شروع نمی‌شود
+            return
         reg_begin(uid)
         await send_reg_prompt(update, get_user(uid))
+    elif action == "joined":                                 # «عضو شدم، بررسی کن»
+        q = update.callback_query
+        ok = await channel_membership(ctx.bot, uid) if force_join_enabled() else True
+        if ok is False:
+            try:
+                await q.answer(t("join_still_missing"), show_alert=True)
+            except TelegramError:
+                pass
+            return
+        try:
+            await q.answer()
+        except TelegramError:
+            pass
+        if u["validation"] != "draft":
+            return await send_home(update, u)
+        if not u.get("reg_step"):
+            reg_begin(uid)
+        await send_reg_prompt(update, get_user(uid))
     elif action == "resume":
+        if u["validation"] == "draft" and not await require_channel(update, ctx):
+            return
         await send_reg_prompt(update, u)
     elif action == "reset":
         reg_reset(uid)
@@ -204,6 +302,8 @@ async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
     elif action == "accept":
         if u.get("reg_step") != "consent":
             return await send_home(update, u)
+        if not await require_channel(update, ctx):
+            return
         u = reg_consent(uid)
         await show(update, t("submitted"))
         await notify_submission(ctx.bot, u, kind="initial")
@@ -260,6 +360,8 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if u.get("awaiting"):
         return await handle_awaiting(update, ctx, u, text)
     step = u.get("reg_step") if u["validation"] == "draft" else None
+    if step in ("balance", "lot", "video") and not await require_channel(update, ctx):
+        return
     if step == "balance":
         err = reg_balance(tu.id, text)
         if err:
@@ -283,6 +385,8 @@ async def on_video(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     media = m.video or m.video_note
     if u.get("awaiting") and u["awaiting"].get("type") == "exc_evidence":
         return await handle_evidence(update, ctx, u, media.file_id, "video")
+    if u["validation"] == "draft" and u.get("reg_step") == "video" and not await require_channel(update, ctx):
+        return
     kind = reg_video(tu.id, media.file_id, media.file_unique_id, int(media.duration or 0))
     u = get_user(tu.id)
     if kind == "initial":
@@ -316,11 +420,12 @@ async def on_other_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 # ══════════════════════════════════════════════════════════════════════
 async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
-    try:
-        await q.answer()
-    except TelegramError:
-        pass
     data = q.data or ""
+    if data != "reg:joined":                 # reg:joined خودش answer می‌کند (برای نمایش هشدار «هنوز عضو نشدی»)
+        try:
+            await q.answer()
+        except TelegramError:
+            pass
     tu = update.effective_user
     ensure_user(tu.id, tu.username or "", tu.full_name or "")
     try:

@@ -108,8 +108,7 @@ def referral_screen(u: dict):
     if not cfg()["referral_enabled"]:
         return t("ref_disabled"), kb(menu_button())
     st = referral_stats(u["uid"])
-    link = ref_link(u["uid"])
-    text = t("ref_home", pct=fmt_pct(cfg()["referral_pct"]), link=Raw(f"<code>{link}</code>") if link else t("ref_no_link"),
+    text = t("ref_home", pct=fmt_pct(cfg()["referral_pct"]),
              invited=st["invited"], active=st["active"], pending=fmt_money(st["pending"]),
              payable=fmt_money(st["payable"]), paid=fmt_money(st["paid"]))
     rows = [[(BTN["ref_guide"], "ref:guide")]]
@@ -131,7 +130,6 @@ def referral_guide_screen(u: dict):
     rows = []
     if ref_link(u["uid"]):
         rows.append([(BTN["ref_share"], "ref:banner")])
-    rows.append([(BTN["ref_menu"], "m:ref")])
     rows.append(menu_button())
     return text, kb(*rows)
 
