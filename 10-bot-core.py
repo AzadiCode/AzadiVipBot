@@ -104,7 +104,11 @@ async def send_home(update: Update, u: dict):
         if step and step != "done":
             await show(update, t("reg_incomplete"), kb([(BTN["resume_reg"], "reg:resume")]))
         else:
-            await show(update, t("welcome"), reg_start_kb())
+            photo = cfg().get("welcome_photo")
+            if photo:                                              # عکس اختیاری بالای پیام خوش‌آمد (/startphoto)
+                await send_card(update.get_bot(), update.effective_chat.id, t("welcome"), reg_start_kb(), photo=photo)
+            else:
+                await show(update, t("welcome"), reg_start_kb())
     elif v == "approved":
         await show(update, t("menu_title", status=VALIDATION_FA[v]), main_menu_kb())
     elif v == "pending":
@@ -288,6 +292,8 @@ async def on_other_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     m = update.message
     if u.get("awaiting") and u["awaiting"].get("type") == "a_sig_photo":
         return await handle_signal_photo(update, ctx, u, u["awaiting"])
+    if u.get("awaiting") and u["awaiting"].get("type") == "a_start_photo":
+        return await handle_start_photo(update, ctx, u)
     if u.get("awaiting") and u["awaiting"].get("type") == "exc_evidence":
         fid = m.photo[-1].file_id if m.photo else (m.document.file_id if m.document else None)
         if fid:

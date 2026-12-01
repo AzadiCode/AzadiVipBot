@@ -1955,10 +1955,10 @@ class SignalCard(BotBase):
 
 
 class StartPhoto(BotBase):
-    """عکس پیام استارت: تنظیم با /startphoto (سه راه)، نمایش در /start، حذف و مجوز."""
-    def photo_update(self, uid, caption=None, file_id="WELCOME_IMG", reply=None):
-        msg = NS(text=None, caption=caption, video=None, video_note=None, document=None,
-                 photo=[NS(file_id="small"), NS(file_id=file_id)], reply_to_message=reply)
+    """عکس پیام استارت: /startphoto ← ارسال عکس ← نمایش در /start؛ /startphoto off ← حذف."""
+    def photo_update(self, uid, file_id="WELCOME_IMG"):
+        msg = NS(text=None, caption=None, video=None, video_note=None, document=None,
+                 photo=[NS(file_id="small"), NS(file_id=file_id)])
         return NS(effective_user=NS(id=uid, username=f"u{uid}", full_name=f"عضو {uid}"),
                   effective_chat=NS(id=uid, type="private"), message=msg, callback_query=None,
                   get_bot=lambda: self.bot)
@@ -1971,27 +1971,16 @@ class StartPhoto(BotBase):
     def test_command_then_photo_sets_and_start_shows_photo(self):
         gp = self.gp
         self.cmd(gp.cmd_startphoto, OWNER, "/startphoto")
-        self.assertEqual(gp.get_user(OWNER)["awaiting"]["type"], "a_start_photo")
+        self.assertIn(gp.t("a_start_photo_ask", state=gp.t("a_image_none")), self.bot.texts(OWNER))
         run(gp.on_other_media(self.photo_update(OWNER), self.ctx()))
         self.assertEqual(gp.cfg()["welcome_photo"], "WELCOME_IMG")
         self.assertIsNone(gp.get_user(OWNER).get("awaiting"))
-        self.assertEqual(self.bot.photos[-1], (OWNER, "WELCOME_IMG"))          # پیش‌نمایش برای ادمین
+        self.assertEqual(self.bot.photos[-1], (OWNER, "WELCOME_IMG"))          # ادمین همان لحظه نتیجه را می‌بیند
+        self.assertIn(gp.t("a_start_photo_ok"), self.bot.texts(OWNER))
         self.bot.sent.clear(); self.bot.photos.clear()
         self.cmd(gp.cmd_start, 7, "/start")
         self.assertEqual(self.bot.photos, [(7, "WELCOME_IMG")])
         self.assertIn(gp.t("welcome"), self.bot.texts(7))                      # متن خوش‌آمد کپشن عکس است
-
-    def test_photo_with_caption_sets_directly(self):
-        gp = self.gp
-        run(gp.on_startphoto_photo(self.photo_update(OWNER, "/startphoto", "CAP_IMG"), self.ctx()))
-        self.assertEqual(gp.cfg()["welcome_photo"], "CAP_IMG")
-
-    def test_reply_to_photo_sets(self):
-        gp = self.gp
-        replied = NS(photo=[NS(file_id="s"), NS(file_id="REPLY_IMG")])
-        up = self.update(OWNER, "/startphoto"); up.message.reply_to_message = replied
-        run(gp.cmd_startphoto(up, self.ctx()))
-        self.assertEqual(gp.cfg()["welcome_photo"], "REPLY_IMG")
 
     def test_off_removes_photo(self):
         gp = self.gp
@@ -2001,6 +1990,15 @@ class StartPhoto(BotBase):
         self.cmd(gp.cmd_start, 7, "/start")
         self.assertEqual(self.bot.photos, [])
 
+    def test_rejected_photo_is_not_saved_and_admin_is_told(self):
+        gp = self.gp
+        async def boom(*a, **k): raise gp.TelegramError("wrong file identifier")
+        self.bot.send_photo = boom
+        self.cmd(gp.cmd_startphoto, OWNER, "/startphoto")
+        run(gp.on_other_media(self.photo_update(OWNER, "BAD"), self.ctx()))
+        self.assertEqual(gp.cfg()["welcome_photo"], "")
+        self.assertIn("wrong file identifier", self.bot.texts(OWNER)[-1])
+
     def test_text_while_waiting_asks_for_photo_and_non_admin_blocked(self):
         gp = self.gp
         self.cmd(gp.cmd_startphoto, OWNER, "/startphoto")
@@ -2009,7 +2007,6 @@ class StartPhoto(BotBase):
         self.bot.sent.clear()
         self.cmd(gp.cmd_startphoto, 7, "/startphoto")
         self.assertEqual(self.bot.texts(7), [gp.t("no_permission")])
-        run(gp.on_startphoto_photo(self.photo_update(7, "/startphoto", "HACK"), self.ctx()))
         self.assertEqual(gp.cfg()["welcome_photo"], "")
 
     def test_command_registered_and_described(self):
