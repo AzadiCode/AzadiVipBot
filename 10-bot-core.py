@@ -95,8 +95,11 @@ def main_menu_kb() -> InlineKeyboardMarkup:
         [(BTN["ref_menu"], "m:ref")],
     )
 
-def reset_kb() -> InlineKeyboardMarkup:
-    return kb([(BTN["reset_reg"], "reg:reset")])
+def reset_kb(support: bool = False) -> InlineKeyboardMarkup:
+    rows = [[(BTN["reset_reg"], "reg:reset")]]
+    if support:
+        rows.append([(BTN["support"], "m:sup")])
+    return kb(*rows)
 
 def reg_start_kb() -> InlineKeyboardMarkup:
     return kb([(BTN["start_reg"], "reg:start")], [(BTN["decline"], "reg:decline")])
@@ -119,7 +122,7 @@ async def send_home(update: Update, u: dict):
     elif v == "resubmit":
         await show(update, t("revalidation_howto"), kb([(BTN["send_video"], "m:vid")], [(BTN["support"], "m:sup")]))
     elif v == "rejected":
-        await show(update, t("status_rejected"), kb([(BTN["support"], "m:sup")]))
+        await show(update, t("status_rejected"), reset_kb(support=True))
     elif v == "suspended":
         await show(update, t("status_suspended"), kb([(BTN["support"], "m:sup")]))
 
@@ -131,7 +134,7 @@ async def send_reg_prompt(update: Update, u: dict):
         await show(update, t("ask_lot", lot_min=fmt_lot(s["lot_min"]), lot_max=fmt_lot(s["lot_max"]),
                              lot_step=fmt_lot(s["lot_step"])))
     elif step == "video":
-        await show(update, t("ask_video"), reset_kb())
+        await show(update, t("ask_video"))
     elif step == "consent":
         await show(update, t("consent_prompt", balance=fmt_money(u["declared_balance"]), lot=fmt_lot(u["lot"])),
                    kb([(BTN["rules"], "reg:rules")], [(BTN["accept"], "reg:accept")], [(BTN["reset_reg"], "reg:reset")]))
@@ -268,7 +271,7 @@ async def on_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
             return await safe_send(ctx.bot, tu.id, t(err[0], **err[1]))
         return await send_reg_prompt(update, get_user(tu.id))
     if step == "video":
-        return await safe_send(ctx.bot, tu.id, t("err_video_expected"), reset_kb())
+        return await safe_send(ctx.bot, tu.id, t("err_video_expected"))
     await send_home(update, u)
 
 async def on_video(update: Update, ctx: ContextTypes.DEFAULT_TYPE):

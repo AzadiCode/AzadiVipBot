@@ -277,9 +277,10 @@ def reg_begin(uid: int):
 def reg_reset(uid: int) -> bool:
     """پاک‌کردن اطلاعات ثبت‌نام نیمه‌کاره تا کاربر از متن استارت دوباره شروع کند."""
     u = need_user(uid)
-    if u["validation"] != "draft":
+    if u["validation"] not in ("draft", "rejected"):
         return False
-    patch_user(uid, reg_step=None, declared_balance=None, lot=None)
+    patch_user(uid, validation="draft", reg_step=None, declared_balance=None, lot=None,
+               consent_version=None, submitted_at=None)
     return True
 
 def reg_balance(uid: int, text: str):

@@ -671,7 +671,7 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
     set_awaiting(uid, None)
     if typ == "a_reject":
         reject_user(aw["uid"], uid, text)
-        await safe_send(bot, aw["uid"], t("rejected", reason=text))
+        await safe_send(bot, aw["uid"], t("rejected", reason=text), reset_kb(support=True))
         return await safe_send(bot, uid, t("a_rejected_ok", uid=aw["uid"]), kb(_nav("adm:queue")))
     if typ == "a_recheck":
         v = request_revalidation(aw["uid"], uid, text)
