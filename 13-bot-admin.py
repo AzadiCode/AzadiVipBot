@@ -322,7 +322,7 @@ def settings_chunks(only: str = None, limit: int = 3000) -> list:
     for gid, title, hint, keys in _setting_groups():
         if only and gid != only:
             continue
-        lines = "\n\n".join(t("a_settings_line", key=k, value=_setting_value(s[k]), desc=SETTINGS_SCHEMA[k][2]) for k in keys)
+        lines = "\n\n".join(t("a_settings_line", key=k, value=_setting_value(t("a_start_photo_set") if k == "welcome_photo" and s[k] else s[k]), desc=SETTINGS_SCHEMA[k][2]) for k in keys)
         blocks.append(t("a_settings_group", title=title, hint=hint, lines=Raw(lines)))
     chunks, cur = [], ""
     for b in blocks:
@@ -698,7 +698,7 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         if len(note) > 400:
             raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
         return await send_draft_card(bot, uid, update_draft(aw["sid"], uid, notes=note))
-    if typ == "a_sig_photo":
+    if typ in ("a_sig_photo", "a_start_photo"):
         raise GoldError("err_photo_expected")
     if typ == "a_close":
         res = close_signal(aw["sid"], text, "اصلاح نتیجه" if aw.get("correction") else "manual", uid,
@@ -771,6 +771,47 @@ async def cmd_settings(update, ctx, uid):
 @admin_cmd("*")
 async def cmd_cardhelp(update, ctx, uid):
     await safe_send(ctx.bot, uid, t("a_card_help"))
+
+async def _save_start_photo(bot, uid, file_id: str):
+    set_setting("welcome_photo", file_id, uid)
+    set_awaiting(uid, None)
+    await safe_send(bot, uid, t("a_start_photo_ok"))
+    await send_card(bot, uid, t("welcome"), None, photo=file_id)          # پیش‌نمایش دقیق برای ادمین
+
+@admin_cmd("*")
+async def cmd_startphoto(update, ctx, uid):
+    """/startphoto  →  منتظر عکس می‌ماند | ریپلای روی عکس | /startphoto off  →  حذف عکس."""
+    m = update.message
+    if ctx.args and ctx.args[0].lower() in ("off", "none", "-", "حذف"):
+        set_setting("welcome_photo", "", uid)
+        set_awaiting(uid, None)
+        return await safe_send(ctx.bot, uid, t("a_start_photo_removed"))
+    rep = getattr(m, "reply_to_message", None)
+    if rep is not None and getattr(rep, "photo", None):
+        return await _save_start_photo(ctx.bot, uid, rep.photo[-1].file_id)
+    tu = update.effective_user
+    ensure_user(uid, tu.username or "", tu.full_name or "")          # رکورد ادمین لازم است تا حالت «منتظر عکس» ذخیره شود
+    set_awaiting(uid, {"type": "a_start_photo"})
+    cur = cfg().get("welcome_photo")
+    await safe_send(ctx.bot, uid, t("a_start_photo_ask", state=t("a_start_photo_set") if cur else t("a_image_none")))
+
+async def on_startphoto_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """عکس با کپشن /startphoto  ⇒ ثبت مستقیم عکس پیام استارت."""
+    if not is_private(update) or not update.message or not getattr(update.message, "photo", None):
+        return
+    uid = update.effective_user.id
+    if not can(uid, "*"):
+        return await safe_send(ctx.bot, uid, t("no_permission"))
+    await _save_start_photo(ctx.bot, uid, update.message.photo[-1].file_id)
+
+async def handle_start_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict):
+    """عکس ارسالی ادمین بعد از زدن /startphoto."""
+    uid, m = u["uid"], update.message
+    if not can(uid, "*"):
+        return
+    if not getattr(m, "photo", None):
+        return await safe_send(ctx.bot, uid, t("err_photo_expected"), _cancel_kb())
+    await _save_start_photo(ctx.bot, uid, m.photo[-1].file_id)
 
 @admin_cmd("*")
 async def cmd_cardcheck(update, ctx, uid):

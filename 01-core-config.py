@@ -118,6 +118,8 @@ SETTINGS_SCHEMA = {
     # استثنا
     "exception_claim_hours":  ("int", 48,  "حداکثر فاصله ثبت ادعا از انتشار سیگنال (ساعت)"),
     "exception_review_hours": ("int", 72,  "مهلت رسیدگی ادمین به هر ادعا (ساعت)"),
+    # پیام شروع
+    "welcome_photo":     ("str",    "",    "شناسه‌ی فایل عکس پیام استارت. با دستور /startphoto تنظیم می‌شه؛ دستی عوضش نکن (حذف: /startphoto off)"),
     # دعوت و درآمد (معرف)
     "referral_enabled":  ("bool",   True,  "فعال‌بودن بخش همکاری و درآمد (معرف)"),
     "referral_pct":      ("float",  20.0,  "درصد سهم معرف از کارمزد پرداخت‌شده‌ی تریدر معرفی‌شده"),
@@ -146,6 +148,8 @@ SETTINGS_GROUPS = [
      ["due_hours", "block_on_overdue", "pay_info"]),
     ("check", "اعتبارسنجی و استثنا", "بررسی موجودی، اسکرین رکورد و رسیدگی به ادعاها",
      ["resubmit_hours", "recheck_days", "video_keep_days", "exception_claim_hours", "exception_review_hours"]),
+    ("start", "پیام شروع", "عکس بالای پیام خوش‌آمد /start. راهنما: /startphoto",
+     ["welcome_photo"]),
     ("referral", "همکاری و درآمد", "سهم معرف",
      ["referral_enabled", "referral_pct"]),
     ("support", "پشتیبانی", "راه ارتباط عضو با پشتیبانی",
