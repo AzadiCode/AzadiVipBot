@@ -165,7 +165,7 @@ class MongoCol:
 class Storage:
     NAMES = ("users", "consents", "validations", "requests", "signals", "signal_versions",
              "participations", "daily_books", "invoices", "exceptions", "audit", "settings",
-             "referral_earnings")
+             "referral_earnings", "media_assets")
 
     def __init__(self):
         self.is_memory = True
@@ -206,6 +206,7 @@ class Storage:
         self.referral_earnings.ensure_index("eid", unique=True)
         self.referral_earnings.ensure_index("invoice_id", unique=True)      # هر صورت‌حساب فقط یک سهم معرف
         self.referral_earnings.ensure_index("referrer")
+        self.media_assets.ensure_index("key", unique=True)
 
     @property
     def lock(self):

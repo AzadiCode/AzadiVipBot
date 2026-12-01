@@ -72,7 +72,9 @@ async def _post_init(app: Application):
         BOT_USERNAME = me.username
     await register_commands(app.bot)
     app.bot_data["tasks"] = [asyncio.create_task(watcher(app.bot), name="watcher"),
-                             asyncio.create_task(maintenance(app.bot), name="maintenance")]
+                             asyncio.create_task(maintenance(app.bot), name="maintenance"),
+                             asyncio.create_task(warmup_referral_cards(app.bot), name="referral-card-warmup"),
+                             asyncio.create_task(warmup_generated_media(app.bot), name="signal-media-warmup")]
     bot_ready_event.set()
     log.info(f"ربات @{BOT_USERNAME} آماده است")
 

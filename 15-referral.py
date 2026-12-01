@@ -122,13 +122,8 @@ async def send_referral_home(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: 
     """سربرگ تصویری اختصاصی کاربر را بالای آمار و متن پورسانت نمایش می‌دهد."""
     text, markup = referral_screen(u)
     chat_id = update.effective_chat.id
-    # پیام قبلیِ دکمه‌ای حذف می‌شود تا سربرگ و متن، پشت سر هم و مرتب نمایش داده شوند.
+    # پیام قبلی را تا آماده‌شدن کارت نگه می‌داریم تا کاربر صفحه‌ی خالی نبیند.
     q = update.callback_query
-    if q and q.message:
-        try:
-            await q.message.delete()
-        except TelegramError:
-            pass
     if not cfg()["referral_enabled"]:
         return await safe_send(ctx.bot, chat_id, text, markup)
     try:
@@ -140,14 +135,22 @@ async def send_referral_home(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: 
         lot_text = fmt_lot(fixed_lot) if fixed_lot not in (None, "") else "ثبت نشده"
         caption = (
             text
-            + "\\n\\n<b>⚙️ تنظیمات ثبت‌شده حساب</b>\\n"
-            + f"• موجودی اولیه: <b>{balance_text}</b>\\n"
+            + "\n\n<b>⚙️ تنظیمات ثبت‌شده حساب</b>\n"
+            + f"• موجودی اولیه: <b>{balance_text}</b>\n"
             + f"• لات ثابت: <b>{lot_text}</b>"
         )
-        return await ctx.bot.send_photo(
+        sent = await ctx.bot.send_photo(
             chat_id=chat_id, photo=card, caption=caption,
-            parse_mode=ParseMode.HTML, reply_markup=markup
+            parse_mode=ParseMode.HTML, reply_markup=markup,
+            read_timeout=8, write_timeout=8, connect_timeout=5, pool_timeout=5,
         )
+        # فقط پس از ارسال موفق کارت، پیام قبلی حذف می‌شود.
+        if q and q.message:
+            try:
+                await q.message.delete()
+            except TelegramError:
+                pass
+        return sent
     except Exception:
         log.exception("ارسال کارت یکپارچه پورسانت ناموفق بود؛ نسخه متنی ارسال می‌شود")
         return await safe_send(ctx.bot, chat_id, text, markup)

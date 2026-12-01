@@ -3,6 +3,11 @@
 # کارت یکپارچه و حرفه‌ای صفحه همکاری و درآمد؛ آواتار + لوگوی رسمی + تنظیمات حساب.
 
 from io import BytesIO as _RefBytesIO
+import hashlib as _ref_hashlib
+import json as _ref_json
+import os as _ref_os
+import asyncio as _ref_asyncio
+import time as _ref_time
 
 
 def render_referral_profile_card(u: dict, avatar_bytes: bytes = b"") -> bytes:
@@ -113,20 +118,132 @@ def render_referral_profile_card(u: dict, avatar_bytes: bytes = b"") -> bytes:
 
 
 def _ref_image_png(image) -> bytes:
+    # JPEG با اندازه‌ی نهایی تلگرام؛ PNG optimize روی هر کلیک CPU زیادی مصرف می‌کرد.
     out = _RefBytesIO()
-    image.convert("RGB").save(out, format="PNG", optimize=True)
+    image.convert("RGB").resize((1080, 560), Image.LANCZOS).save(
+        out, format="JPEG", quality=88, optimize=False, progressive=False, subsampling=1
+    )
     return out.getvalue()
 
 
-async def referral_profile_card(bot, u: dict) -> bytes:
-    """دریافت عکس پروفایل از تلگرام و ساخت کارت؛ در صورت خطا آواتار جایگزین."""
+# کش کوتاه‌مدت حافظه؛ نسخه دائمی فقط file_id در دیتابیس است.
+_REFERRAL_CARD_CACHE = {}
+_REFERRAL_AVATAR_CACHE = {}
+_REFERRAL_BUILD_TASKS = {}
+_REFERRAL_BACKGROUND_TASKS = set()
+_REFERRAL_BUILD_SEMAPHORE = None
+
+
+def _ref_cache_put(cache: dict, key, value, limit: int = 256):
+    cache[key] = value
+    while len(cache) > limit:
+        cache.pop(next(iter(cache)))
+
+
+def _ref_user_fingerprint(u: dict) -> str:
+    payload = {
+        "uid": int(u["uid"]),
+        "full_name": str(u.get("full_name") or ""),
+        "username": str(u.get("username") or ""),
+        "declared_balance": str(u.get("declared_balance") or ""),
+        "lot": str(u.get("lot") or ""),
+    }
+    raw = _ref_json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return _ref_hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
+
+
+async def _ref_get_avatar(bot, uid: int, force: bool = False) -> bytes:
+    if not force:
+        cached = _REFERRAL_AVATAR_CACHE.get(uid)
+        if cached is not None:
+            return cached
     avatar = b""
     try:
-        photos = await bot.get_user_profile_photos(int(u["uid"]), limit=1)
-        if photos and photos.total_count and photos.photos:
-            photo = photos.photos[0][-1]
-            tg_file = await bot.get_file(photo.file_id)
-            avatar = bytes(await tg_file.download_as_bytearray())
+        async def _fetch_avatar():
+            photos = await bot.get_user_profile_photos(uid, limit=1)
+            if photos and photos.total_count and photos.photos:
+                photo = photos.photos[0][-1]
+                tg_file = await bot.get_file(photo.file_id)
+                return bytes(await tg_file.download_as_bytearray())
+            return b""
+        avatar = await _ref_asyncio.wait_for(_fetch_avatar(), timeout=4.0)
     except Exception as e:
-        log.info("دریافت تصویر پروفایل معرف ناموفق بود؛ از آواتار جایگزین استفاده می‌شود: %s", e)
-    return await asyncio.to_thread(render_referral_profile_card, u, avatar)
+        log.info("دریافت آواتار معرف انجام نشد؛ از تصویر جایگزین استفاده می‌شود: %s", e)
+    _ref_cache_put(_REFERRAL_AVATAR_CACHE, uid, avatar)
+    return avatar
+
+
+async def _build_and_store_referral_card(bot, u: dict, force_avatar: bool = False):
+    uid = int(u["uid"])
+    fingerprint = _ref_user_fingerprint(u)
+    key = f"referral:{uid}:{fingerprint}"
+    row = storage.media_assets.get({"key": key})
+    if row and row.get("file_id"):
+        return row["file_id"]
+    avatar = await _ref_get_avatar(bot, uid, force=force_avatar)
+    card = await _ref_asyncio.to_thread(render_referral_profile_card, u, avatar)
+    return await media_file_id(bot, key, card, caption=f"آرشیو کارت پورسانت کاربر {uid}")
+
+
+async def referral_profile_card(bot, u: dict):
+    """فقط file_id تلگرام را برمی‌گرداند؛ هیچ فایل تصویری روی دیسک پروژه ذخیره نمی‌شود."""
+    uid = int(u["uid"])
+    fingerprint = _ref_user_fingerprint(u)
+    key = f"referral:{uid}:{fingerprint}"
+    row = storage.media_assets.get({"key": key})
+    if row and row.get("file_id"):
+        return row["file_id"]
+    task_key = (uid, fingerprint)
+    task = _REFERRAL_BUILD_TASKS.get(task_key)
+    if task is None or task.done():
+        task = _ref_asyncio.create_task(_build_and_store_referral_card(bot, u))
+        _REFERRAL_BUILD_TASKS[task_key] = task
+    try:
+        return await task
+    finally:
+        if _REFERRAL_BUILD_TASKS.get(task_key) is task and task.done():
+            _REFERRAL_BUILD_TASKS.pop(task_key, None)
+
+
+async def prebuild_referral_card(bot, u: dict):
+    """پیش‌ساخت و آرشیو کارت کاربر در تلگرام؛ در دیتابیس فقط file_id نگه‌داری می‌شود."""
+    await referral_profile_card(bot, u)
+
+
+async def warmup_referral_cards(bot):
+    """پیش‌ساخت کارت تمام کاربران ثبت‌شده در پس‌زمینه."""
+    sem = _ref_asyncio.Semaphore(2)
+    async def one(user):
+        async with sem:
+            try:
+                await prebuild_referral_card(bot, user)
+            except Exception:
+                log.exception("پیش‌ساخت کارت پورسانت کاربر %s ناموفق بود", user.get("uid"))
+            await _ref_asyncio.sleep(0.2)
+    users = storage.users.find({})
+    log.info("شروع آرشیو تلگرامی کارت پورسانت %s کاربر", len(users))
+    await _ref_asyncio.gather(*(one(u) for u in users))
+    log.info("پایان آرشیو تلگرامی کارت پورسانت")
+
+
+
+def schedule_referral_card_refresh(uid: int):
+    """بعد از تغییر مشخصات مؤثر بر کارت، ساخت نسخه‌ی جدید را بدون معطل‌کردن handler صف می‌کند."""
+    loop = globals().get("bot_loop")
+    bot = globals().get("bot_instance")
+    if loop is None or bot is None or loop.is_closed():
+        return
+    def _schedule():
+        try:
+            user = get_user(int(uid))
+            if user:
+                task = _ref_asyncio.create_task(prebuild_referral_card(bot, user))
+                _REFERRAL_BACKGROUND_TASKS.add(task)
+                task.add_done_callback(_REFERRAL_BACKGROUND_TASKS.discard)
+        except Exception:
+            log.exception("صف‌کردن به‌روزرسانی کارت پورسانت ناموفق بود")
+    try:
+        loop.call_soon_threadsafe(_schedule)
+    except RuntimeError:
+        pass
+

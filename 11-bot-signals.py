@@ -78,7 +78,7 @@ async def handle_signal_click(update: Update, ctx: ContextTypes.DEFAULT_TYPE, si
         sig = get_signal(sid) or {}
         await send_card(bot, chat, signal_detail_text(res["snapshot"], res["participation"]),
                         kb([(BTN["invoice"], "m:inv"), (BTN["archive"], "m:arch")], menu_button()),
-                        photo=sig.get("image_file_id") or await card_for(res["snapshot"], with_prices=True))
+                        photo=(sig.get("image_file_id") or await media_file_id(bot, signal_media_key(res["snapshot"], "full"), await card_for(res["snapshot"], with_prices=True), caption=f"آرشیو کارت کامل سیگنال {sid}")))
         return
 
     simple = {
@@ -138,8 +138,13 @@ async def publish_to_channel(bot: Bot, sig: dict):
     text = channel_notice_text(sig) if notice else channel_text(sig)
     markup = kb([(BTN["get_signal"], None, signal_link(sig["sid"]))])
     photo = sig.get("image_file_id") if sig.get("image_public", True) else None
-    if not sig.get("image_file_id"):                   # عکس دستی ندارد ⇒ کارت خودکار (قیمت‌ها طبق channel_show_levels)
-        photo = await card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice)
+    if not sig.get("image_file_id"):                   # عکس دستی ندارد ⇒ file_id کارت از آرشیو تلگرام
+        variant = "notice" if notice else "full"
+        photo = await media_file_id(
+            bot, signal_media_key(sig, variant),
+            await card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice),
+            caption=f"آرشیو کارت {variant} سیگنال {sig.get('sid')}"
+        )
     try:
         msg = None
         if photo:
