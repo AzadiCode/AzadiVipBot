@@ -112,9 +112,9 @@ SETTINGS_SCHEMA = {
     "block_on_overdue":  ("bool",   True,  "محدودکردن مشارکت جدید در صورت سررسیدگذشته"),
     "pay_info":          ("str",    "",    "روش پرداخت (متن نمایشی در صورت‌حساب)"),
     # اعتبارسنجی
-    "resubmit_hours":    ("int",    48,    "مهلت پیش‌فرض ارسال ویدئوی مجدد (ساعت)"),
+    "resubmit_hours":    ("int",    48,    "مهلت پیش‌فرض ارسال اسکرین رکورد مجدد (ساعت)"),
     "recheck_days":      ("int",    0,     "دوره بررسی مجدد موجودی (روز)؛ ۰ = خاموش"),
-    "video_keep_days":   ("int",    90,    "نگهداری ویدئوها پس از بررسی (روز)"),
+    "video_keep_days":   ("int",    90,    "نگهداری اسکرین رکوردها پس از بررسی (روز)"),
     # استثنا
     "exception_claim_hours":  ("int", 48,  "حداکثر فاصله ثبت ادعا از انتشار سیگنال (ساعت)"),
     "exception_review_hours": ("int", 72,  "مهلت رسیدگی ادمین به هر ادعا (ساعت)"),
@@ -144,7 +144,7 @@ SETTINGS_GROUPS = [
       "card_notice_title", "card_notice_note", "card_notice_cta", "card_notice_warn"]),
     ("settle", "تسویه و پرداخت", "مهلت صورت‌حساب و روش پرداخت",
      ["due_hours", "block_on_overdue", "pay_info"]),
-    ("check", "اعتبارسنجی و استثنا", "بررسی موجودی، ویدئو و رسیدگی به ادعاها",
+    ("check", "اعتبارسنجی و استثنا", "بررسی موجودی، اسکرین رکورد و رسیدگی به ادعاها",
      ["resubmit_hours", "recheck_days", "video_keep_days", "exception_claim_hours", "exception_review_hours"]),
     ("referral", "همکاری و درآمد", "سهم معرف",
      ["referral_enabled", "referral_pct"]),
