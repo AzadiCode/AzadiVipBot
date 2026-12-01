@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 # ═══ 03-core-storage ═══
 # لایه‌ی ذخیره‌سازی: یک رابط واحد (MongoCol / MemCol) ⇒ منطق برنامه فقط یک مسیر کد دارد.
-# بدون MONGODB_URI یا در صورت خطا، حالت حافظه فعال می‌شود (فقط توسعه/تست).
+# بدون MONGODB_URI حالت حافظه فعال می‌شود (فقط توسعه/تست)؛ خطای URI تنظیم‌شده باعث توقف امن می‌شود.
 #
 # مجموعه‌ها (collections):
 #   users · consents · validations · requests · signals · signal_versions
-#   participations (دفترکل) · daily_books · invoices · exceptions · audit · settings · referral_earnings
+#   participations (دفترکل) · daily_books · invoices · exceptions · audit · settings · referral_earnings · media_assets
 
 
 class DuplicateError(Exception):
@@ -167,46 +167,276 @@ class Storage:
              "participations", "daily_books", "invoices", "exceptions", "audit", "settings",
              "referral_earnings", "media_assets")
 
+    SCHEMA_VERSION = 2
+    BACKUP_PREFIX = "__azadi_backup_v2_"
+    CONFLICT_COLLECTION = "__azadi_migration_conflicts"
+
     def __init__(self):
         self.is_memory = True
         self._lock = threading.RLock()
+        self._client = None
+        self._legacy_client = None
         db = None
-        if MONGODB_URI and MongoClient:
+
+        if MONGODB_URI:
+            # اگر کاربر URI گذاشته ولی درایور/DNS/دسترسی مشکل دارد، هرگز بی‌صدا به حافظه
+            # سقوط نکن؛ وگرنه ربات با دیتابیس خالی بالا می‌آید و سابقه‌ی قبلی دیده نمی‌شود.
+            if MongoClient is None:
+                raise RuntimeError("MONGODB_URI تنظیم شده، اما PyMongo نصب نیست؛ requirements.txt را نصب کنید.")
             try:
-                client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=10000)
-                client.admin.command("ping")
-                db = client.get_default_database(default="goldpass")
+                self._client = MongoClient(
+                    MONGODB_URI,
+                    serverSelectionTimeoutMS=15000,
+                    connectTimeoutMS=15000,
+                    socketTimeoutMS=20000,
+                )
+                self._client.admin.command("ping")
+                db = self._client[MONGODB_DATABASE] if MONGODB_DATABASE else self._client.get_default_database(default="goldpass")
+                if db is None:
+                    raise RuntimeError("نام دیتابیس از MONGODB_URI قابل تشخیص نیست؛ MONGODB_DATABASE را مشخص کنید.")
                 self.is_memory = False
-                log.info("MongoDB متصل شد")
+                log.info("MongoDB متصل شد؛ دیتابیس مقصد: %s", db.name)
+
+                # پیش از هر تغییر در مقصد، نسخه‌ی اولیه‌ی داده‌ها را در همان دیتابیس نگه می‌داریم.
+                self._backup_before_migration(db)
+                for n in self.NAMES:
+                    setattr(self, n, MongoCol(db[n]))
+                self._indexes()
+
+                # در صورت تعیین URI قدیمی، داده‌ها پیش از شروع ربات منتقل می‌شوند.
+                if MONGODB_OLD_URI:
+                    self._migrate_legacy_database(db)
+
+                self._apply_schema_migrations(db)
+                log.info("مهاجرت دیتابیس کامل شد؛ نسخه ساختار: %s", self.SCHEMA_VERSION)
             except Exception as e:
-                log.warning(f"MongoDB در دسترس نیست ({e}) — حالت حافظه")
+                self._close_clients()
+                if isinstance(e, RuntimeError) and str(e).startswith("مهاجرت دیتابیس"):
+                    raise
+                safe = self._redact_error(str(e))
+                raise RuntimeError(
+                    "آماده‌سازی MongoDB ناموفق بود؛ برای جلوگیری از اجرای ربات روی دیتابیس خالی/حافظه‌ی موقت، "
+                    f"اجرای برنامه متوقف شد. جزئیات: {safe}"
+                ) from e
         else:
-            log.warning("MONGODB_URI تنظیم نشده — حالت حافظه (داده‌ها با ری‌استارت پاک می‌شوند)")
-        for n in self.NAMES:
-            setattr(self, n, MongoCol(db[n]) if db is not None else MemCol(n, self._lock))
-        self._indexes()
+            log.warning("MONGODB_URI تنظیم نشده — حالت حافظه فعال است (داده‌ها با ری‌استارت پاک می‌شوند)")
+            for n in self.NAMES:
+                setattr(self, n, MemCol(n, self._lock))
+            self._indexes()
+
+    def _close_clients(self):
+        for client in (self._legacy_client, self._client):
+            try:
+                if client is not None:
+                    client.close()
+            except Exception:
+                pass
+        self._legacy_client = self._client = None
+
+    @staticmethod
+    def _redact_error(message: str) -> str:
+        result = str(message or "خطای نامشخص")
+        for uri in (MONGODB_URI, MONGODB_OLD_URI):
+            if uri:
+                result = result.replace(uri, "[MONGODB_URI مخفی شد]")
+        result = re.sub(r"mongodb(?:\+srv)?://[^\s'\"]+", "mongodb://[REDACTED]", result, flags=re.IGNORECASE)
+        return result[:1200]
+
+    def _backup_before_migration(self, db):
+        """نسخه‌ی پشتیبان دست‌نخورده؛ فقط یک‌بار در هر نسخه‌ی ساختار اسکن می‌شود."""
+        meta = db["__azadi_schema"]
+        state = meta.find_one({"_id": "schema"}) or {}
+        if int(state.get("backup_version", 0) or 0) >= self.SCHEMA_VERSION:
+            log.info("پشتیبان نسخه‌ی %s از قبل وجود دارد", self.SCHEMA_VERSION)
+            return
+        existing = set(db.list_collection_names())
+        count = 0
+        for name in self.NAMES:
+            if name not in existing:
+                continue
+            backup = db[f"{self.BACKUP_PREFIX}{name}"]
+            for doc in db[name].find({}):
+                # $setOnInsert نسخه‌ی اولیه را در اجرای مجدد overwrite نمی‌کند.
+                backup.update_one({"_id": doc["_id"]}, {"$setOnInsert": copy.deepcopy(doc)}, upsert=True)
+                count += 1
+        meta.update_one(
+            {"_id": "schema"},
+            {"$set": {"backup_version": self.SCHEMA_VERSION,
+                      "backup_at": datetime.now(timezone.utc)}},
+            upsert=True,
+        )
+        log.info("پشتیبان پیش از مهاجرت آماده شد؛ %s سند بررسی شد", count)
+
+    @staticmethod
+    def _same_cluster(client_a, client_b) -> bool:
+        try:
+            return bool(client_a.nodes and client_b.nodes and client_a.nodes == client_b.nodes)
+        except Exception:
+            return False
+
+    @staticmethod
+    def _save_migration_conflict(conflict_col, collection_name, doc, reason):
+        try:
+            fingerprint = json.dumps(doc, sort_keys=True, ensure_ascii=False, default=str)
+        except Exception:
+            fingerprint = repr(doc)
+        conflict_id = hashlib.sha256(
+            f"{collection_name}|{repr(doc.get('_id'))}|{reason}|{fingerprint}".encode("utf-8")
+        ).hexdigest()
+        conflict_col.update_one(
+            {"_id": conflict_id},
+            {"$setOnInsert": {
+                "source_collection": collection_name,
+                "source_id": doc.get("_id"),
+                "reason": reason,
+                "source_document": copy.deepcopy(doc),
+                "created_at": datetime.now(timezone.utc),
+            }},
+            upsert=True,
+        )
+
+    def _migrate_legacy_database(self, target_db):
+        """کپی افزایشی از دیتابیس قدیمی؛ منبع هرگز پاک/ویرایش و مقصد هرگز overwrite نمی‌شود."""
+        if MongoClient is None:
+            raise RuntimeError("مهاجرت دیتابیس قدیمی ممکن نیست؛ PyMongo نصب نیست.")
+        migration_id = hashlib.sha256(MONGODB_OLD_URI.encode("utf-8")).hexdigest()[:24]
+        migration_meta = target_db["__azadi_migrations"]
+        if migration_meta.find_one({"_id": migration_id, "status": "complete"}):
+            log.info("انتقال این دیتابیس قبلاً کامل شده؛ از کپی دوباره صرف‌نظر شد")
+            return
+        try:
+            self._legacy_client = MongoClient(
+                MONGODB_OLD_URI,
+                serverSelectionTimeoutMS=15000,
+                connectTimeoutMS=15000,
+                socketTimeoutMS=20000,
+            )
+            self._legacy_client.admin.command("ping")
+            source_db = self._legacy_client[MONGODB_OLD_DATABASE] if MONGODB_OLD_DATABASE else self._legacy_client.get_default_database(default="goldpass")
+            if source_db is None:
+                raise RuntimeError("نام دیتابیس منبع مشخص نیست؛ MONGODB_OLD_DATABASE را تنظیم کنید.")
+            if source_db.name == target_db.name and self._same_cluster(self._legacy_client, self._client):
+                log.info("URI قدیمی و جدید به یک دیتابیس اشاره می‌کنند؛ انتقال جداگانه لازم نیست")
+                migration_meta.update_one(
+                    {"_id": migration_id},
+                    {"$set": {"status": "complete", "source_database": source_db.name,
+                              "copied": 0, "skipped": 0,
+                              "completed_at": datetime.now(timezone.utc)}},
+                    upsert=True,
+                )
+                return
+
+            source_names = [n for n in source_db.list_collection_names() if not n.startswith("system.") and not n.startswith("__azadi_")]
+            conflict_col = target_db[self.CONFLICT_COLLECTION]
+            copied = skipped = conflicts = 0
+            for name in source_names:
+                source_col = source_db[name]
+                target_col = target_db[name]
+                for source_doc in source_col.find({}):
+                    doc = copy.deepcopy(source_doc)
+                    old_id = doc.get("_id")
+                    current = target_col.find_one({"_id": old_id}) if old_id is not None else None
+                    if current is not None:
+                        if current == doc:
+                            skipped += 1
+                        else:
+                            self._save_migration_conflict(conflict_col, name, doc, "same _id, different content")
+                            conflicts += 1
+                        continue
+                    try:
+                        target_col.insert_one(doc)
+                        if name in self.NAMES:
+                            backup_col = target_db[f"{self.BACKUP_PREFIX}{name}"]
+                            backup_col.update_one({"_id": doc["_id"]}, {"$setOnInsert": copy.deepcopy(doc)}, upsert=True)
+                        copied += 1
+                    except DuplicateKeyError:
+                        # رکورد با کلید تجاری تکراری حذف نمی‌شود؛ سند کاملش در مخزن تعارض می‌ماند.
+                        self._save_migration_conflict(conflict_col, name, doc, "unique-key conflict")
+                        conflicts += 1
+
+            log.info("انتقال دیتابیس قبلی: منتقل‌شده=%s، ازقبل‌موجود=%s، تعارض=%s", copied, skipped, conflicts)
+            if conflicts:
+                raise RuntimeError(
+                    f"مهاجرت دیتابیس {conflicts} تعارض داشت. سندهای متعارض بدون حذف در مجموعه‌ی "
+                    f"{self.CONFLICT_COLLECTION} ذخیره شدند؛ برای جلوگیری از مهاجرت ناقص، ربات شروع نشد."
+                )
+            migration_meta.update_one(
+                {"_id": migration_id},
+                {"$set": {"status": "complete", "source_database": source_db.name,
+                          "copied": copied, "skipped": skipped,
+                          "completed_at": datetime.now(timezone.utc)}},
+                upsert=True,
+            )
+        except Exception as e:
+            if isinstance(e, RuntimeError) and "مهاجرت دیتابیس" in str(e):
+                raise
+            raise RuntimeError(f"مهاجرت دیتابیس قدیمی ناموفق بود: {self._redact_error(str(e))}") from e
+        finally:
+            if self._legacy_client is not None:
+                try:
+                    self._legacy_client.close()
+                except Exception:
+                    pass
+                self._legacy_client = None
+
+    def _apply_schema_migrations(self, db):
+        """مهاجرت‌های افزایشی؛ نسخه فقط پس از موفقیت تغییرات ثبت می‌شود."""
+        meta = db["__azadi_schema"]
+        state = meta.find_one({"_id": "schema"}) or {}
+        version = int(state.get("version", 0) or 0)
+        if version < 1:
+            # در مدل قدیمی fee_pct_high ممکن است null ذخیره شده باشد؛ منطق فعلی آن را ۱۰٪ می‌داند.
+            # مقدار اولیه قبل از تغییر در __azadi_backup_v2_settings حفظ می‌شود.
+            db["settings"].update_many(
+                {"key": "main", "values.fee_pct_high": None},
+                {"$set": {"values.fee_pct_high": 10.0}},
+            )
+            version = 1
+        if version < 2:
+            # مجموعه‌های referral_earnings و media_assets در ساختار تازه جدا هستند؛
+            # ایندکس‌های بالا آن‌ها را در صورت نبودن ایجاد کرده‌اند و داده‌های قدیمی حذف نمی‌شوند.
+            version = 2
+        meta.update_one(
+            {"_id": "schema"},
+            {"$set": {"version": max(version, self.SCHEMA_VERSION),
+                      "updated_at": datetime.now(timezone.utc), "app": "AzadiVipBot"}},
+            upsert=True,
+        )
 
     def _indexes(self):
-        self.users.ensure_index("uid", unique=True)
-        self.consents.ensure_index(["uid", "version"], unique=True)
-        self.validations.ensure_index("vid", unique=True)
-        self.validations.ensure_index("uid")
-        self.requests.ensure_index("rid", unique=True)
-        self.signals.ensure_index("sid", unique=True)
-        self.signal_versions.ensure_index(["sid", "version"], unique=True)
-        self.participations.ensure_index("pid", unique=True)
-        self.participations.ensure_index(["uid", "signal_id"], unique=True)   # ضدکلیک تکراری
-        self.participations.ensure_index("seq", unique=True)
-        self.participations.ensure_index("day")
-        self.daily_books.ensure_index("day", unique=True)
-        self.invoices.ensure_index("invoice_id", unique=True)
-        self.invoices.ensure_index(["uid", "day"], unique=True)               # ضد صدور دوباره
-        self.exceptions.ensure_index("eid", unique=True)
-        self.audit.ensure_index("at")
-        self.referral_earnings.ensure_index("eid", unique=True)
-        self.referral_earnings.ensure_index("invoice_id", unique=True)      # هر صورت‌حساب فقط یک سهم معرف
-        self.referral_earnings.ensure_index("referrer")
-        self.media_assets.ensure_index("key", unique=True)
+        def ensure(collection, fields, unique=False):
+            try:
+                getattr(self, collection).ensure_index(fields, unique=unique)
+            except Exception as e:
+                field_text = ",".join(fields) if isinstance(fields, (list, tuple)) else str(fields)
+                if unique:
+                    raise RuntimeError(
+                        f"ساخت ایندکس یکتای {collection}({field_text}) ناموفق بود. "
+                        "در داده‌های قبلی احتمالاً مقدار تکراری یا شناسه‌ی خالی وجود دارد. "
+                        "پشتیبان اولیه حفظ شده و هیچ سندی حذف نشده است."
+                    ) from e
+                raise RuntimeError(f"ساخت ایندکس {collection}({field_text}) ناموفق بود: {e}") from e
+
+        ensure("users", "uid", unique=True)
+        ensure("consents", ["uid", "version"], unique=True)
+        ensure("validations", "vid", unique=True)
+        ensure("validations", "uid")
+        ensure("requests", "rid", unique=True)
+        ensure("signals", "sid", unique=True)
+        ensure("signal_versions", ["sid", "version"], unique=True)
+        ensure("participations", "pid", unique=True)
+        ensure("participations", ["uid", "signal_id"], unique=True)   # ضدکلیک تکراری
+        ensure("participations", "seq", unique=True)
+        ensure("participations", "day")
+        ensure("daily_books", "day", unique=True)
+        ensure("invoices", "invoice_id", unique=True)
+        ensure("invoices", ["uid", "day"], unique=True)               # ضد صدور دوباره
+        ensure("exceptions", "eid", unique=True)
+        ensure("audit", "at")
+        ensure("referral_earnings", "eid", unique=True)
+        ensure("referral_earnings", "invoice_id", unique=True)       # هر صورت‌حساب فقط یک سهم معرف
+        ensure("referral_earnings", "referrer")
+        ensure("media_assets", "key", unique=True)
 
     @property
     def lock(self):
