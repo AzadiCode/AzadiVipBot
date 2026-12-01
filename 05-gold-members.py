@@ -196,10 +196,44 @@ def _new_user(uid: int, username: str, full_name: str) -> dict:
         "referrer": None, "referred_at": None,   # معرف مستقیم (یک‌بار ثبت می‌شود و تغییر نمی‌کند)
     }
 
+def _infer_user_validation(uid: int, u: dict) -> str:
+    """وضعیت امن و سازگار برای کاربر قدیمیِ فاقد فیلد validation."""
+    allowed = {"draft", "pending", "approved", "resubmit", "rejected", "suspended"}
+    for key in ("status", "member_status", "state"):
+        if u.get(key) in allowed:
+            return u[key]
+    history = storage.validations.find({"uid": uid}, sort=("requested_at", -1), limit=50)
+    for item in history:
+        if item.get("kind") == "recheck":
+            state = {"requested": "resubmit", "submitted": "pending",
+                     "approved": "approved", "rejected": "rejected"}.get(item.get("status"))
+            if state:
+                return state
+            break
+    for item in history:
+        if item.get("kind", "initial") == "initial":
+            state = {"submitted": "pending", "approved": "approved", "rejected": "rejected"}.get(item.get("status"))
+            if state:
+                return state
+            break
+    if u.get("verified_balance") is not None or u.get("approved_at") or u.get("fee_pct") is not None:
+        return "approved"
+    if u.get("consent_version") or u.get("submitted_at") or u.get("reg_step") == "done":
+        return "pending"
+    return "draft"
+
+
 def ensure_user(uid: int, username: str = "", full_name: str = "") -> dict:
     u = storage.users.get({"uid": uid})
     if u:
-        upd = {}
+        # رکوردهای قدیمی ممکن است بعضی کلیدهای مدل فعلی را نداشته باشند.
+        # فقط کلیدهای غایب اضافه می‌شوند تا وضعیت/موجودی/سابقه‌ی موجود حفظ شود.
+        defaults = _new_user(uid, username or u.get("username", ""), full_name or u.get("full_name", ""))
+        if u.get("validation") not in {"draft", "pending", "approved", "resubmit", "rejected", "suspended"}:
+            defaults["validation"] = _infer_user_validation(uid, u)
+        upd = {key: value for key, value in defaults.items() if key not in u}
+        if "validation" in defaults and u.get("validation") not in {"draft", "pending", "approved", "resubmit", "rejected", "suspended"}:
+            upd["validation"] = defaults["validation"]
         if username and u.get("username") != username: upd["username"] = username
         if full_name and u.get("full_name") != full_name: upd["full_name"] = full_name
         if upd:

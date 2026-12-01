@@ -167,8 +167,8 @@ class Storage:
              "participations", "daily_books", "invoices", "exceptions", "audit", "settings",
              "referral_earnings", "media_assets")
 
-    SCHEMA_VERSION = 2
-    BACKUP_PREFIX = "__azadi_backup_v2_"
+    SCHEMA_VERSION = 3
+    BACKUP_PREFIX = "__azadi_backup_v3_"
     CONFLICT_COLLECTION = "__azadi_migration_conflicts"
 
     def __init__(self):
@@ -396,12 +396,93 @@ class Storage:
             # مجموعه‌های referral_earnings و media_assets در ساختار تازه جدا هستند؛
             # ایندکس‌های بالا آن‌ها را در صورت نبودن ایجاد کرده‌اند و داده‌های قدیمی حذف نمی‌شوند.
             version = 2
+        if version < 3:
+            # رکوردهای کاربرانِ نسخه‌های قدیمی ممکن است برخی فیلدهای مدل فعلی را نداشته باشند.
+            # فقط فیلدهای غایب تکمیل می‌شوند؛ هیچ مقدار موجودی بازنویسی یا حذف نمی‌شود.
+            self._migrate_user_documents(db)
+            version = 3
         meta.update_one(
             {"_id": "schema"},
             {"$set": {"version": max(version, self.SCHEMA_VERSION),
                       "updated_at": datetime.now(timezone.utc), "app": "AzadiVipBot"}},
             upsert=True,
         )
+
+    @staticmethod
+    def _infer_legacy_user_validation(db, doc):
+        """وضعیت کاربر قدیمی را از سابقه‌ی اعتبارسنجی/فیلدهای موجود استنباط می‌کند."""
+        allowed = {"draft", "pending", "approved", "resubmit", "rejected", "suspended"}
+        current = doc.get("validation")
+        if current in allowed:
+            return current
+
+        # اگر نسخه‌ی قدیمی وضعیت را با نام دیگری ذخیره کرده باشد، فقط وضعیت‌های شناخته‌شده پذیرفته می‌شوند.
+        for key in ("status", "member_status", "state"):
+            legacy = doc.get(key)
+            if legacy in allowed:
+                return legacy
+
+        uid = doc.get("uid")
+        if uid is not None:
+            try:
+                history = list(db["validations"].find({"uid": uid}).sort(
+                    [("requested_at", -1), ("submitted_at", -1)]).limit(50))
+            except Exception:
+                history = []
+            # درخواست بررسی مجدد از سابقه‌ی اولیه اولویت بالاتری دارد.
+            for item in history:
+                if item.get("kind") == "recheck":
+                    status = item.get("status")
+                    if status == "requested":
+                        return "resubmit"
+                    if status == "submitted":
+                        return "pending"
+                    if status == "approved":
+                        return "approved"
+                    if status == "rejected":
+                        return "rejected"
+                    break
+            for item in history:
+                if item.get("kind", "initial") == "initial":
+                    status = item.get("status")
+                    if status == "submitted":
+                        return "pending"
+                    if status == "approved":
+                        return "approved"
+                    if status == "rejected":
+                        return "rejected"
+                    break
+
+        # در نبود تاریخچه، از آثار ثبت‌نام/تأیید قبلی استفاده می‌کنیم.
+        if (doc.get("verified_balance") is not None or doc.get("approved_at")
+                or doc.get("fee_pct") is not None):
+            return "approved"
+        if doc.get("consent_version") or doc.get("submitted_at") or doc.get("reg_step") == "done":
+            return "pending"
+        return "draft"
+
+    def _migrate_user_documents(self, db):
+        """تکمیل ایمن اسناد users بدون بازنویسی فیلدهای از قبل موجود."""
+        defaults = {
+            "username": "", "full_name": "", "created_at": datetime.now(timezone.utc).isoformat(),
+            "reg_step": None, "validation": "draft", "prev_validation": None,
+            "declared_balance": None, "verified_balance": None, "lot": None,
+            "fee_group": None, "fee_pct": None, "pending_change": None,
+            "warnings": 0, "restricted": False, "restrict_reason": "",
+            "consent_version": None, "submitted_at": None, "approved_at": None,
+            "last_verified_at": None, "awaiting": None, "referrer": None, "referred_at": None,
+        }
+        users = db["users"]
+        scanned = repaired = 0
+        for doc in users.find({}, {"_id": 1, **{key: 1 for key in defaults}}):
+            scanned += 1
+            missing = {key: copy.deepcopy(value) for key, value in defaults.items() if key not in doc}
+            if doc.get("validation") not in {"draft", "pending", "approved", "resubmit", "rejected", "suspended"}:
+                missing["validation"] = self._infer_legacy_user_validation(db, doc)
+            if missing:
+                users.update_one({"_id": doc["_id"]}, {"$set": missing})
+                repaired += 1
+        log.info("سازگارسازی کاربران قدیمی: %s سند بررسی، %s سند تکمیل شد", scanned, repaired)
 
     def _indexes(self):
         def ensure(collection, fields, unique=False):

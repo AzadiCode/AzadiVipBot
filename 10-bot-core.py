@@ -105,7 +105,8 @@ def reg_start_kb() -> InlineKeyboardMarkup:
     return kb([(BTN["start_reg"], "reg:start")], [(BTN["decline"], "reg:decline")])
 
 async def send_home(update: Update, u: dict):
-    v, step = u["validation"], u.get("reg_step")
+    # داده‌های نسخه‌های قدیمی ممکن است هنوز validation نداشته باشند.
+    v, step = u.get("validation") or "draft", u.get("reg_step")
     if v == "draft":
         if step and step != "done":
             await show(update, t("reg_incomplete"), kb([(BTN["resume_reg"], "reg:resume")]))
