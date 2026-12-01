@@ -37,7 +37,18 @@ def bind_referrer(uid: int, referrer_uid: int) -> bool:
                              set={"referrer": referrer_uid, "referred_at": now_iso()})
     if n:
         audit(uid, "referral.bind", str(referrer_uid))
+        _refresh_ref_card(referrer_uid)
     return bool(n)
+
+
+def _refresh_ref_card(uid):
+    """آمار پورسانت عوض شد ⇒ کارت جدید معرف در پس‌زمینه از قبل ساخته می‌شود."""
+    fn = globals().get("schedule_referral_card_refresh")
+    if fn and uid:
+        try:
+            fn(int(uid))
+        except Exception:
+            log.exception("به‌روزرسانی کارت معرف ناموفق بود")
 
 
 def accrue_referral(inv: dict):
@@ -62,6 +73,7 @@ def accrue_referral(inv: dict):
                "status": "payable" if stored.get("status") == "Paid" else "pending",
                "created_at": now_iso(), "payable_at": None, "paid_at": None, "paid_by": None}
         storage.referral_earnings.insert(doc)
+        _refresh_ref_card(ref)
         return doc
     except DuplicateError:
         return None
@@ -75,6 +87,8 @@ def release_referral(invoice_id: str):
     try:
         storage.referral_earnings.update({"invoice_id": invoice_id, "status": "pending"},
                                          set={"status": "payable", "payable_at": now_iso()})
+        for e in storage.referral_earnings.find({"invoice_id": invoice_id}):
+            _refresh_ref_card(e.get("referrer"))
     except Exception:
         log.exception("خطا در آزادسازی سهم معرف")
 
@@ -98,6 +112,7 @@ def payout_referrer(referrer_uid: int, actor: int) -> Decimal:
     if not count:
         raise GoldError("ref_nothing_payable")
     audit(actor, "referral.payout", str(referrer_uid), {"amount": float(total), "count": count})
+    _refresh_ref_card(referrer_uid)
     return q2(total)
 
 
@@ -129,18 +144,8 @@ async def send_referral_home(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: 
     try:
         card = await referral_profile_card(ctx.bot, u)
         # تصویر و متن در یک پیام ارسال می‌شوند؛ کپشن و دکمه‌ها به خود عکس متصل‌اند.
-        initial_balance = u.get("declared_balance")
-        fixed_lot = u.get("lot")
-        balance_text = fmt_money(initial_balance) if initial_balance not in (None, "") else "ثبت نشده"
-        lot_text = fmt_lot(fixed_lot) if fixed_lot not in (None, "") else "ثبت نشده"
-        caption = (
-            text
-            + "\n\n<b>⚙️ تنظیمات ثبت‌شده حساب</b>\n"
-            + f"• موجودی اولیه: <b>{balance_text}</b>\n"
-            + f"• لات ثابت: <b>{lot_text}</b>"
-        )
         sent = await ctx.bot.send_photo(
-            chat_id=chat_id, photo=card, caption=caption,
+            chat_id=chat_id, photo=card, caption=text,
             parse_mode=ParseMode.HTML, reply_markup=markup,
             read_timeout=8, write_timeout=8, connect_timeout=5, pool_timeout=5,
         )

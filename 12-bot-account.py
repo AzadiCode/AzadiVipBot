@@ -83,11 +83,28 @@ async def show_account(update: Update, u: dict):
         if "lot" in pc: parts.append(t("a_pending_lot", value=fmt_lot(pc["lot"])))
         if "fee_pct" in pc: parts.append(t("a_pending_fee", value=fmt_pct(pc["fee_pct"])))
         pending = t("account_pending_change", day=pc["effective_day"], change="، ".join(parts))
-    await show(update, t("account_card", status=VALIDATION_FA[u["validation"]],
-                         balance=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
-                         lot=fmt_lot(u["lot"]), group=GROUP_FA.get(u.get("fee_group"), "—"),
-                         pct=fmt_pct(u.get("fee_pct")), warnings=u.get("warnings", 0), pending=Raw(pending)),
-               kb([(BTN["recheck"], "m:req")], menu_button()))
+    text = t("account_card", status=VALIDATION_FA[u["validation"]],
+             balance=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
+             lot=fmt_lot(u["lot"]), group=GROUP_FA.get(u.get("fee_group"), "—"),
+             pct=fmt_pct(u.get("fee_pct")), warnings=u.get("warnings", 0), pending=Raw(pending))
+    markup = kb([(BTN["recheck"], "m:req")], menu_button())
+    # کارت تصویری حساب (از قبل ساخته‌شده؛ فقط file_id ارسال می‌شود). برای کاربر تأییدنشده یا خطا ⇒ همان نسخه‌ی متنی.
+    if u.get("validation") == "approved" or u.get("approved_at"):
+        try:
+            bot, q = update.get_bot(), update.callback_query
+            card = await account_profile_card(bot, u)
+            sent = await bot.send_photo(chat_id=update.effective_chat.id, photo=card, caption=text,
+                                        parse_mode=ParseMode.HTML, reply_markup=markup,
+                                        read_timeout=8, write_timeout=8, connect_timeout=5, pool_timeout=5)
+            if q and q.message:
+                try:
+                    await q.message.delete()
+                except TelegramError:
+                    pass
+            return sent
+        except Exception:
+            log.exception("ارسال کارت حساب ناموفق بود؛ نسخه متنی ارسال می‌شود")
+    await show(update, text, markup)
 
 async def show_active_signals(update: Update, u: dict):
     sigs = active_signals()

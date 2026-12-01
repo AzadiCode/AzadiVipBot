@@ -226,7 +226,7 @@ def patch_user(uid: int, **fields) -> dict:
     storage.users.update({"uid": uid}, set=fields)
     updated = get_user(uid)
     # تغییر هرکدام از این فیلدها کارت اختصاصی را عوض می‌کند؛ پیش‌ساخت در پس‌زمینه صف می‌شود.
-    if updated and set(fields).intersection({"full_name", "username", "declared_balance", "lot"}):
+    if updated and set(fields).intersection({"full_name", "username", "declared_balance", "verified_balance", "lot", "fee_pct"}):
         refresh = globals().get("schedule_referral_card_refresh")
         if refresh:
             refresh(uid)

@@ -903,6 +903,8 @@ async def cmd_approve(update, ctx, uid):
         await prebuild_referral_card(ctx.bot, u)
     except Exception:
         log.exception("ساخت کارت معرف پس از تأیید کاربر %s ناموفق بود", target)
+    if u.get("referrer"):
+        schedule_referral_card_refresh(u["referrer"])
 
 @admin_cmd("*", "/setbalance شناسه مبلغ", 2)
 async def cmd_setbalance(update, ctx, uid):
