@@ -898,6 +898,11 @@ async def cmd_approve(update, ctx, uid):
     await safe_send(ctx.bot, target, t("approved"), main_menu_kb())
     await safe_send(ctx.bot, uid, t("a_approved_ok", uid=target, group=GROUP_FA[u["fee_group"]],
                                     pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])))
+    # کارت فقط پس از تأیید نهایی ساخته و در پیوی مالک آرشیو می‌شود.
+    try:
+        await prebuild_referral_card(ctx.bot, u)
+    except Exception:
+        log.exception("ساخت کارت معرف پس از تأیید کاربر %s ناموفق بود", target)
 
 @admin_cmd("*", "/setbalance شناسه مبلغ", 2)
 async def cmd_setbalance(update, ctx, uid):

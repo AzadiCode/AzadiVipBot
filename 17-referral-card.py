@@ -10,63 +10,48 @@ import asyncio as _ref_asyncio
 import time as _ref_time
 
 
+
 def render_referral_profile_card(u: dict, avatar_bytes: bytes = b"") -> bytes:
-    """کارت پروفایل معرف را با لوگو، موجودی اولیه و لات ثابت به صورت PNG می‌سازد."""
+    """کارت پروفایل همکاری؛ یک پنل یکپارچه با چیدمان خوانا و حاشیه امن."""
     if not CARD_AVAILABLE:
         raise RuntimeError("Pillow نصب نیست")
 
-    W, H, S = 1080, 560, 2
+    W, H, S = 1200, 720, 2
     k = lambda x: int(round(x * S))
-    bg = None
-
-    # پس‌زمینه‌ی اختصاصی؛ در نبود فایل، گرادیان داخلی جایگزین می‌شود.
-    try:
-        bg_path = _card_find_file(("referral-card-bg.png",), ("", "."))
-        if bg_path:
-            src = Image.open(bg_path).convert("RGB")
-            target_ratio = W / H
-            sw, sh = src.size
-            if sw / sh > target_ratio:
-                nw = int(sh * target_ratio)
-                # سمت چپ حفظ شود تا حلقه‌ی آواتار از کادر خارج نشود.
-                src = src.crop((0, 0, nw, sh))
-            else:
-                nh = int(sw / target_ratio)
-                top = max(0, (sh - nh) // 2)
-                src = src.crop((0, top, sw, top + nh))
-            bg = src.resize((k(W), k(H)), Image.LANCZOS).convert("RGBA")
-    except Exception:
-        bg = None
-    if bg is None:
-        bg = Image.new("RGBA", (k(W), k(H)), (8, 15, 29, 255))
-        px = bg.load()
-        for y in range(k(H)):
-            a = y / max(1, k(H)-1)
-            col = (int(8+5*a), int(15+7*a), int(29+12*a), 255)
-            for x in range(k(W)):
-                px[x, y] = col
+    bg = Image.new("RGBA", (k(W), k(H)), (5, 13, 27, 255))
+    # گرادیان سرمه‌ای ظریف؛ بدون بافت شلوغ زیر متن
+    px = bg.load()
+    for y in range(k(H)):
+        t = y / max(1, k(H)-1)
+        c = (int(5+3*t), int(13+7*t), int(27+12*t), 255)
+        for x in range(k(W)):
+            px[x, y] = c
 
     d = ImageDraw.Draw(bg)
     gold = (225, 185, 91, 255)
-    white = (246, 247, 250, 255)
-    muted = (177, 190, 208, 255)
-    panel = (7, 17, 33, 225)
+    gold_soft = (164, 125, 55, 255)
+    white = (246, 248, 252, 255)
+    muted = (174, 188, 207, 255)
+    line = (73, 91, 116, 255)
+    panel = (9, 21, 39, 255)
 
     def font(sz, bold=False):
         return _card_font(k(sz), bold)[0]
 
     def txt(x, y, value, sz, color, bold=False, anchor="mm"):
         d.text((k(x), k(y)), _card_prep(str(value)), font=font(sz, bold),
-               fill=color, anchor=anchor, stroke_width=0)
+               fill=color, anchor=anchor)
 
-    # پنل‌های نیمه‌شفاف برای خوانایی روی بک‌گراند
-    d.rounded_rectangle((k(390), k(82), k(1028), k(322)), radius=k(28),
-                        fill=panel, outline=(225,185,91,150), width=k(2))
-    d.rounded_rectangle((k(390), k(356), k(1028), k(510)), radius=k(24),
-                        fill=(5,13,27,235), outline=(225,185,91,125), width=k(2))
+    # قاب بیرونی و تنها پنل اصلی
+    d.rounded_rectangle((k(24), k(24), k(1176), k(696)), radius=k(34),
+                        fill=panel, outline=gold_soft, width=k(2))
+    # هدر برند
+    txt(70, 68, "AZADI VIP", 19, gold, True, "lm")
+    txt(1130, 68, "PARTNER PROFILE", 16, muted, True, "rm")
+    d.line((k(64), k(104), k(1136), k(104)), fill=line, width=k(1))
 
-    # آواتار واقعی تلگرام داخل حلقه‌ی طلایی
-    ax, ay, ar = k(270), k(280), k(105)
+    # ناحیه آواتار مستقل با برش دایره‌ای واقعی
+    cx, cy, r = k(245), k(330), k(142)
     avatar = None
     if avatar_bytes:
         try:
@@ -74,46 +59,53 @@ def render_referral_profile_card(u: dict, avatar_bytes: bytes = b"") -> bytes:
         except Exception:
             avatar = None
     if avatar is None:
-        avatar = Image.new("RGB", (k(220), k(220)), (20, 32, 49))
+        avatar = Image.new("RGB", (k(300), k(300)), (19, 34, 54))
         ad = ImageDraw.Draw(avatar)
-        ad.ellipse((k(54), k(30), k(166), k(142)), outline=(225,185,91), width=k(5))
-        ad.ellipse((k(91), k(66), k(129), k(104)), fill=(225,185,91))
-        ad.arc((k(55), k(95), k(165), k(205)), 190, 350, fill=(225,185,91), width=k(7))
+        ad.ellipse((k(112), k(54), k(188), k(130)), fill=(112, 132, 157))
+        ad.rounded_rectangle((k(72), k(145), k(228), k(285)), radius=k(70), fill=(112, 132, 157))
     side = min(avatar.size)
     left, top = (avatar.width-side)//2, (avatar.height-side)//2
-    avatar = avatar.crop((left, top, left+side, top+side)).resize((ar*2, ar*2), Image.LANCZOS)
-    mask = Image.new("L", (ar*2, ar*2), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, ar*2-1, ar*2-1), fill=255)
-    d.ellipse((ax-ar-k(12), ay-ar-k(12), ax+ar+k(12), ay+ar+k(12)),
-              outline=gold, width=k(5))
-    bg.paste(avatar, (ax-ar, ay-ar), mask)
+    avatar = avatar.crop((left, top, left+side, top+side)).resize((r*2, r*2), Image.LANCZOS)
+    mask = Image.new("L", (r*2, r*2), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, r*2-1, r*2-1), fill=255)
+    # هاله و حلقه‌های ظریف
+    d.ellipse((cx-r-k(15), cy-r-k(15), cx+r+k(15), cy+r+k(15)),
+              outline=(225,185,91,90), width=k(2))
+    d.ellipse((cx-r-k(7), cy-r-k(7), cx+r+k(7), cy+r+k(7)),
+              outline=gold, width=k(4))
+    bg.paste(avatar, (cx-r, cy-r), mask)
     d = ImageDraw.Draw(bg)
+    d.ellipse((cx-r, cy-r, cx+r, cy+r), outline=(245,214,147,255), width=k(2))
 
-    # لوگوی رسمی پروژه؛ کاملاً واضح و جدا از واترمارک
-    logo = _card_logo_image(k(76))
+    # لوگو در گوشه بالا؛ اندازه کنترل‌شده
+    logo = _card_logo_image(k(58))
     if logo:
-        bg.alpha_composite(logo, (k(925), k(96)))
+        bg.alpha_composite(logo, (k(1055), k(120)))
         d = ImageDraw.Draw(bg)
 
-    name = (u.get("full_name") or "تریدر Azadi VIP").strip()
-    username = ("@" + u.get("username", "").strip()) if u.get("username") else "عضو شبکه همکاری Azadi VIP"
-    txt(430, 125, "AZADI VIP  •  PARTNER PROFILE", 18, gold, True, "lm")
-    txt(430, 185, name[:30], 34, white, True, "lm")
-    txt(430, 236, username[:38], 22, muted, False, "lm")
-    txt(430, 282, f"شناسه کاربری  •  {u.get('uid', '—')}", 18, muted, False, "lm")
+    # اطلاعات هویتی
+    name = (u.get("full_name") or "عضو Azadi VIP").strip()
+    username = ("@" + u.get("username", "").strip()) if u.get("username") else "نام کاربری ثبت نشده"
+    txt(455, 178, name[:34], 38, white, True, "lm")
+    txt(455, 232, username[:42], 23, muted, False, "lm")
+    txt(455, 284, f"شناسه کاربری  |  {u.get('uid', '—')}", 19, muted, False, "lm")
 
-    # جزئیات واقعی حساب؛ از دیتابیس خوانده می‌شوند و مقدار پیش‌فرض ساختگی ندارند.
-    balance = u.get("declared_balance")
-    lot = u.get("lot")
-    balance_label = fmt_money(balance) if balance not in (None, "") else "ثبت نشده"
-    lot_label = fmt_lot(lot) if lot not in (None, "") else "ثبت نشده"
-    txt(550, 392, "موجودی اولیه حساب", 19, muted, True)
-    txt(550, 458, balance_label, 29, white, True)
-    txt(865, 392, "لات ثابت", 19, muted, True)
-    txt(865, 458, lot_label, 29, gold, True)
+    # جزئیات حساب در یک ردیف ساختاریافته، نه باکس‌های تودرتو
+    d.line((k(430), k(330), k(1135), k(330)), fill=line, width=k(1))
+    fields = [
+        (535, "موجودی اولیه حساب", fmt_money(u.get("verified_balance", u.get("declared_balance"))) if u.get("verified_balance", u.get("declared_balance")) not in (None, "") else "ثبت نشده"),
+        (785, "لات ثابت", fmt_lot(u.get("lot")) if u.get("lot") not in (None, "") else "ثبت نشده"),
+        (1035, "درصد کارمزد", fmt_pct(u.get("fee_pct")) if u.get("fee_pct") not in (None, "") else "ثبت نشده"),
+    ]
+    for x, label, value in fields:
+        txt(x, 390, label, 18, muted, True)
+        txt(x, 450, value, 30, gold if label == "لات ثابت" else white, True)
+    d.line((k(455), k(500), k(1110), k(500)), fill=line, width=k(1))
 
-    # نوار برند پایین کارت
-    txt(710, 536, "AZADI VIP  |  REFERRAL & EARNINGS", 14, (211, 190, 145, 255), True)
+    # وضعیت عضویت و برند در محدوده امن پایین کارت
+    status = "همکار تأییدشده" if u.get("approved_at") or u.get("status") in ("approved", "active") else "پروفایل همکاری"
+    txt(455, 552, status, 17, gold, True, "lm")
+    txt(1135, 652, "AZADI VIP  •  REFERRAL & EARNINGS", 14, muted, True, "rm")
     return _ref_image_png(bg)
 
 
@@ -146,7 +138,10 @@ def _ref_user_fingerprint(u: dict) -> str:
         "full_name": str(u.get("full_name") or ""),
         "username": str(u.get("username") or ""),
         "declared_balance": str(u.get("declared_balance") or ""),
+        "verified_balance": str(u.get("verified_balance") or ""),
         "lot": str(u.get("lot") or ""),
+        "fee_pct": str(u.get("fee_pct") or ""),
+        "fee_group": str(u.get("fee_group") or ""),
     }
     raw = _ref_json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return _ref_hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
@@ -175,6 +170,8 @@ async def _ref_get_avatar(bot, uid: int, force: bool = False) -> bytes:
 
 async def _build_and_store_referral_card(bot, u: dict, force_avatar: bool = False):
     uid = int(u["uid"])
+    if not (u.get("validation") == "approved" or u.get("approved_at")):
+        return None
     fingerprint = _ref_user_fingerprint(u)
     key = f"referral:{uid}:{fingerprint}"
     row = storage.media_assets.get({"key": key})
@@ -211,20 +208,8 @@ async def prebuild_referral_card(bot, u: dict):
 
 
 async def warmup_referral_cards(bot):
-    """پیش‌ساخت کارت تمام کاربران ثبت‌شده در پس‌زمینه."""
-    sem = _ref_asyncio.Semaphore(2)
-    async def one(user):
-        async with sem:
-            try:
-                await prebuild_referral_card(bot, user)
-            except Exception:
-                log.exception("پیش‌ساخت کارت پورسانت کاربر %s ناموفق بود", user.get("uid"))
-            await _ref_asyncio.sleep(0.2)
-    users = storage.users.find({})
-    log.info("شروع آرشیو تلگرامی کارت پورسانت %s کاربر", len(users))
-    await _ref_asyncio.gather(*(one(u) for u in users))
-    log.info("پایان آرشیو تلگرامی کارت پورسانت")
-
+    """عمداً غیرفعال است؛ کارت معرف فقط پس از تأیید نهایی ادمین ساخته می‌شود."""
+    return
 
 
 def schedule_referral_card_refresh(uid: int):
