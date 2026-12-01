@@ -102,13 +102,13 @@ def reset_kb(support: bool = False) -> InlineKeyboardMarkup:
     return kb(*rows)
 
 def reg_start_kb() -> InlineKeyboardMarkup:
-    return kb([(BTN["start_reg"], "reg:start")], [(BTN["decline"], "reg:decline")])
+    return kb([(BTN["start_reg"], "reg:start")], [(BTN["ref_menu"], "m:ref")], [(BTN["decline"], "reg:decline")])
 
 async def send_home(update: Update, u: dict):
     v, step = u["validation"], u.get("reg_step")
     if v == "draft":
         if step and step != "done":
-            await show(update, t("reg_incomplete"), kb([(BTN["resume_reg"], "reg:resume")]))
+            await show(update, t("reg_incomplete"), kb([(BTN["resume_reg"], "reg:resume")], [(BTN["ref_menu"], "m:ref")]))
         else:
             photo = cfg().get("welcome_photo")
             if photo:                                              # عکس اختیاری بالای پیام خوش‌آمد (/startphoto)
