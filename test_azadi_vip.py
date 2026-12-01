@@ -1724,7 +1724,7 @@ class ReferralBot(BotBase):
         self.click(50, "m:ref")
         text = self.bot.texts(50)[-1]
         self.assertIn("start=ref_50", text)
-        self.assertIn("دعوت‌شده‌ها", text)
+        self.assertIn("تریدرهای معرفی‌شده", text)
 
     def test_invite_command_and_withdraw_request(self):
         gp = self.gp

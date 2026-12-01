@@ -28,7 +28,7 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await show(update, t("rules", version=CONSENT_VERSION),
                           kb([(BTN["help_menu"], "m:help_menu")], menu_button()))
 
-    if data in ("m:ref", "ref:withdraw", "ref:banner"):               # دعوت و درآمد: برای همه‌ی کاربران ربات، حتی بدون سرمایه
+    if data in ("m:ref", "ref:withdraw", "ref:banner", "ref:guide"):               # دعوت و درآمد: برای همه‌ی کاربران ربات، حتی بدون سرمایه
         return await cb_referral(update, ctx, u, data)
 
     # باقی بخش‌ها فقط برای عضو فعال/دارای سابقه

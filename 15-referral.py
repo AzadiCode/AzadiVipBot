@@ -112,9 +112,7 @@ def referral_screen(u: dict):
     text = t("ref_home", pct=fmt_pct(cfg()["referral_pct"]), link=Raw(f"<code>{link}</code>") if link else t("ref_no_link"),
              invited=st["invited"], active=st["active"], pending=fmt_money(st["pending"]),
              payable=fmt_money(st["payable"]), paid=fmt_money(st["paid"]))
-    rows = []
-    if link:
-        rows.append([(BTN["ref_share"], "ref:banner")])
+    rows = [[(BTN["ref_guide"], "ref:guide")]]
     if st["payable"] > 0:
         rows.append([(BTN["ref_withdraw"], "ref:withdraw")])
     rows.append(menu_button())
@@ -127,7 +125,22 @@ def referral_banner(uid: int) -> str:
     return t("ref_banner", link=Raw(link)) if link else t("ref_no_link")
 
 
+def referral_guide_screen(u: dict):
+    """راهنمای کسب درآمد: توضیح کامل، مثال، قوانین و دکمه‌ی دریافت بنر اختصاصی."""
+    text = t("ref_guide_text", pct=fmt_pct(cfg()["referral_pct"]))
+    rows = []
+    if ref_link(u["uid"]):
+        rows.append([(BTN["ref_share"], "ref:banner")])
+    rows.append([(BTN["ref_menu"], "m:ref")])
+    rows.append(menu_button())
+    return text, kb(*rows)
+
+
 async def cb_referral(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, data: str):
+    if data == "ref:guide":
+        if not cfg()["referral_enabled"]:
+            return await show(update, *referral_screen(u))
+        return await show(update, *referral_guide_screen(u))
     if data == "ref:banner":
         back = kb([(BTN["ref_menu"], "m:ref")], menu_button())
         if not ref_link(u["uid"]):
