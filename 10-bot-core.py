@@ -303,6 +303,8 @@ async def on_other_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await handle_signal_photo(update, ctx, u, u["awaiting"])
     if u.get("awaiting") and u["awaiting"].get("type") == "a_start_photo":
         return await handle_start_photo(update, ctx, u)
+    if u.get("awaiting") and u["awaiting"].get("type") == "a_invite_photo":
+        return await handle_invite_photo(update, ctx, u)
     if u.get("awaiting") and u["awaiting"].get("type") == "exc_evidence":
         fid = m.photo[-1].file_id if m.photo else (m.document.file_id if m.document else None)
         if fid:

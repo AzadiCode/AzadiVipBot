@@ -322,7 +322,7 @@ def settings_chunks(only: str = None, limit: int = 3000) -> list:
     for gid, title, hint, keys in _setting_groups():
         if only and gid != only:
             continue
-        lines = "\n\n".join(t("a_settings_line", key=k, value=_setting_value(t("a_start_photo_set") if k == "welcome_photo" and s[k] else s[k]), desc=SETTINGS_SCHEMA[k][2]) for k in keys)
+        lines = "\n\n".join(t("a_settings_line", key=k, value=_setting_value(t("a_start_photo_set") if k in ("welcome_photo", "referral_photo") and s[k] else s[k]), desc=SETTINGS_SCHEMA[k][2]) for k in keys)
         blocks.append(t("a_settings_group", title=title, hint=hint, lines=Raw(lines)))
     chunks, cur = [], ""
     for b in blocks:
@@ -698,7 +698,7 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         if len(note) > 400:
             raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
         return await send_draft_card(bot, uid, update_draft(aw["sid"], uid, notes=note))
-    if typ in ("a_sig_photo", "a_start_photo"):
+    if typ in ("a_sig_photo", "a_start_photo", "a_invite_photo"):
         raise GoldError("err_photo_expected")
     if typ == "a_close":
         res = close_signal(aw["sid"], text, "اصلاح نتیجه" if aw.get("correction") else "manual", uid,
@@ -807,6 +807,43 @@ async def handle_start_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: 
         await _save_start_photo(ctx.bot, uid, m.photo[-1].file_id)
     except Exception:
         log.exception("خطا در ثبت عکس پیام استارت")
+        await safe_send(ctx.bot, uid, t("err_generic"))
+
+async def _save_invite_photo(bot, uid, file_id: str):
+    """عکس بنر را همان لحظه (با متن بنر و لینک خود ادمین) نشان می‌دهد؛ اگر تلگرام قبول نکرد، ذخیره نمی‌شود."""
+    try:
+        await bot.send_photo(uid, file_id, caption=referral_banner(uid), parse_mode=ParseMode.HTML)
+    except TelegramError as e:
+        log.warning(f"عکس بنر دعوت پذیرفته نشد: {e}")
+        return await safe_send(bot, uid, t("a_invite_photo_fail", detail=str(e)[:150]))
+    set_setting("referral_photo", file_id, uid)
+    set_awaiting(uid, None)
+    await safe_send(bot, uid, t("a_invite_photo_ok"))
+
+@admin_cmd("*")
+async def cmd_invitephoto(update, ctx, uid):
+    """/invitephoto  →  بعدش عکس را بفرست  |  /invitephoto off  →  حذف عکس بنر دعوت."""
+    if ctx.args and ctx.args[0].lower() in ("off", "none", "-", "حذف"):
+        set_setting("referral_photo", "", uid)
+        set_awaiting(uid, None)
+        return await safe_send(ctx.bot, uid, t("a_invite_photo_removed"))
+    tu = update.effective_user
+    ensure_user(uid, tu.username or "", tu.full_name or "")
+    set_awaiting(uid, {"type": "a_invite_photo"})
+    cur = cfg().get("referral_photo")
+    await safe_send(ctx.bot, uid, t("a_invite_photo_ask", state=t("a_start_photo_set") if cur else t("a_image_none")))
+
+async def handle_invite_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict):
+    """عکس ارسالی ادمین بعد از زدن /invitephoto."""
+    uid, m = u["uid"], update.message
+    if not can(uid, "*"):
+        return
+    if not getattr(m, "photo", None):
+        return await safe_send(ctx.bot, uid, t("err_photo_expected"), _cancel_kb())
+    try:
+        await _save_invite_photo(ctx.bot, uid, m.photo[-1].file_id)
+    except Exception:
+        log.exception("خطا در ثبت عکس بنر دعوت")
         await safe_send(ctx.bot, uid, t("err_generic"))
 
 @admin_cmd("*")

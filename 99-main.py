@@ -21,7 +21,7 @@ ADMIN_COMMANDS = {
     "closesignal": (cmd_closesignal, "*"), "correctsignal": (cmd_correctsignal, "*"),
     "cancelsignal": (cmd_cancelsignal, "*"), "participants": (cmd_participants, "*"),
     "closeday": (cmd_closeday, "*"), "day": (cmd_day, "*"), "settle": (cmd_settle, "*"), "paid": (cmd_paid, "*"),
-    "settings": (cmd_settings, "*"), "set": (cmd_set, "*"), "cardhelp": (cmd_cardhelp, "*"), "startphoto": (cmd_startphoto, "*"), "cardcheck": (cmd_cardcheck, "*"), "ledger": (cmd_ledger, "*"), "audit": (cmd_audit, "*"),
+    "settings": (cmd_settings, "*"), "set": (cmd_set, "*"), "cardhelp": (cmd_cardhelp, "*"), "startphoto": (cmd_startphoto, "*"), "invitephoto": (cmd_invitephoto, "*"), "cardcheck": (cmd_cardcheck, "*"), "ledger": (cmd_ledger, "*"), "audit": (cmd_audit, "*"),
     "report": (cmd_report, "*"), "signalreport": (cmd_signalreport, "*"),
     "userhistory": (cmd_userhistory, "*"), "exportday": (cmd_exportday, "*"),
 }

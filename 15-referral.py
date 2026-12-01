@@ -114,15 +114,27 @@ def referral_screen(u: dict):
              payable=fmt_money(st["payable"]), paid=fmt_money(st["paid"]))
     rows = []
     if link:
-        rows.append([(BTN["ref_share"], None,
-                      f"https://t.me/share/url?url={_urlquote(link, safe='')}&text={_urlquote(t('ref_share_text'), safe='')}")])
+        rows.append([(BTN["ref_share"], "ref:banner")])
     if st["payable"] > 0:
         rows.append([(BTN["ref_withdraw"], "ref:withdraw")])
     rows.append(menu_button())
     return text, kb(*rows)
 
 
+def referral_banner(uid: int) -> str:
+    """متن بنر دعوت با لینک اختصاصی عضو (عکس بنر جدا و با /invitephoto تنظیم می‌شود)."""
+    link = ref_link(uid)
+    return t("ref_banner", link=Raw(link)) if link else t("ref_no_link")
+
+
 async def cb_referral(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, data: str):
+    if data == "ref:banner":
+        back = kb([(BTN["ref_menu"], "m:ref")], menu_button())
+        if not ref_link(u["uid"]):
+            return await show(update, t("ref_no_link"), back)
+        chat_id = update.effective_chat.id
+        await send_card(ctx.bot, chat_id, referral_banner(u["uid"]), photo=cfg().get("referral_photo") or None)
+        return await safe_send(ctx.bot, chat_id, t("ref_banner_hint"), back)
     if data == "ref:withdraw":
         st = referral_stats(u["uid"])
         back = kb([(BTN["ref_menu"], "m:ref")], menu_button())

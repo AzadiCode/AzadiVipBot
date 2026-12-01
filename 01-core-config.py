@@ -121,6 +121,7 @@ SETTINGS_SCHEMA = {
     # پیام شروع
     "welcome_photo":     ("str",    "",    "شناسه‌ی فایل عکس پیام استارت. با دستور /startphoto تنظیم می‌شه؛ دستی عوضش نکن (حذف: /startphoto off)"),
     # دعوت و درآمد (معرف)
+    "referral_photo":   ("str",    "",    "شناسه‌ی فایل عکس بنر دعوت. با دستور /invitephoto تنظیم می‌شه؛ دستی عوضش نکن (حذف: /invitephoto off)"),
     "referral_enabled":  ("bool",   True,  "فعال‌بودن بخش همکاری و درآمد (معرف)"),
     "referral_pct":      ("float",  20.0,  "درصد سهم معرف از کارمزد پرداخت‌شده‌ی تریدر معرفی‌شده"),
     # پشتیبانی
@@ -150,8 +151,8 @@ SETTINGS_GROUPS = [
      ["resubmit_hours", "recheck_days", "video_keep_days", "exception_claim_hours", "exception_review_hours"]),
     ("start", "پیام شروع", "عکس بالای پیام خوش‌آمد /start. راهنما: /startphoto",
      ["welcome_photo"]),
-    ("referral", "همکاری و درآمد", "سهم معرف",
-     ["referral_enabled", "referral_pct"]),
+    ("referral", "همکاری و درآمد", "سهم معرف و عکس بنر دعوت. راهنما: /invitephoto",
+     ["referral_enabled", "referral_pct", "referral_photo"]),
     ("support", "پشتیبانی", "راه ارتباط عضو با پشتیبانی",
      ["support_contact"]),
 ]
