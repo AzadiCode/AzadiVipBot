@@ -133,10 +133,24 @@ async def send_referral_home(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: 
         return await safe_send(ctx.bot, chat_id, text, markup)
     try:
         card = await referral_profile_card(ctx.bot, u)
-        await ctx.bot.send_photo(chat_id, photo=card)
+        # تصویر و متن در یک پیام ارسال می‌شوند؛ کپشن و دکمه‌ها به خود عکس متصل‌اند.
+        initial_balance = u.get("declared_balance")
+        fixed_lot = u.get("lot")
+        balance_text = fmt_money(initial_balance) if initial_balance not in (None, "") else "ثبت نشده"
+        lot_text = fmt_lot(fixed_lot) if fixed_lot not in (None, "") else "ثبت نشده"
+        caption = (
+            text
+            + "\\n\\n<b>⚙️ تنظیمات ثبت‌شده حساب</b>\\n"
+            + f"• موجودی اولیه: <b>{balance_text}</b>\\n"
+            + f"• لات ثابت: <b>{lot_text}</b>"
+        )
+        return await ctx.bot.send_photo(
+            chat_id=chat_id, photo=card, caption=caption,
+            parse_mode=ParseMode.HTML, reply_markup=markup
+        )
     except Exception:
-        log.exception("ساخت سربرگ پروفایل پورسانت ناموفق بود")
-    return await safe_send(ctx.bot, chat_id, text, markup)
+        log.exception("ارسال کارت یکپارچه پورسانت ناموفق بود؛ نسخه متنی ارسال می‌شود")
+        return await safe_send(ctx.bot, chat_id, text, markup)
 
 
 def referral_banner(uid: int) -> str:
