@@ -47,14 +47,7 @@ def _ids(raw: str) -> set:
     return {int(x) for x in (raw or "").replace(" ", "").split(",") if x.strip().lstrip("-").isdigit()}
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-MONGODB_URI = os.environ.get("MONGODB_URI", "").strip().strip('"').strip("'")
-# در صورت تغییر کلاستر/دیتابیس، آدرس دیتابیس قبلی را موقتاً اینجا قرار بده.
-# منبع فقط خوانده می‌شود و هیچ سندی از آن حذف یا ویرایش نمی‌شود.
-MONGODB_OLD_URI = (os.environ.get("MONGODB_OLD_URI") or os.environ.get("MONGODB_LEGACY_URI") or "").strip().strip('"').strip("'")
-# اختیاری؛ اگر URI مقصد نام دیتابیس نداشته باشد، نام دیتابیس مقصد را مشخص می‌کند.
-MONGODB_DATABASE = os.environ.get("MONGODB_DATABASE", "").strip()
-# فقط وقتی دیتابیس قدیمی نام متفاوتی دارد و URI آن فاقد نام دیتابیس است.
-MONGODB_OLD_DATABASE = os.environ.get("MONGODB_OLD_DATABASE", "").strip()
+MONGODB_URI = os.environ.get("MONGODB_URI", "").strip()
 API_HOST = os.environ.get("API_HOST", "0.0.0.0")
 API_PORT = int(os.environ.get("PORT", os.environ.get("API_PORT", "8000")))
 ADMIN_API_TOKEN = os.environ.get("ADMIN_API_TOKEN", "").strip()

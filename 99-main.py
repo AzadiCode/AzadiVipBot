@@ -154,6 +154,7 @@ async def _run_webhook(app: Application):
 def main():
     if not startup_checks():
         sys.exit(1)
+    migrate_database()                       # مهاجرت خودکار داده‌ی قدیمی (بی‌خطر و تکراری‌پذیر)
     threading.Thread(target=run_api, daemon=True, name="api").start()
     if WEBHOOK_URL:
         log.info("حالت وب‌هوک")

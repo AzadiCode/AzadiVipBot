@@ -18,8 +18,6 @@ from types import SimpleNamespace as NS
 
 HERE = Path(__file__).resolve().parent
 os.environ.pop("MONGODB_URI", None)
-os.environ.pop("MONGODB_OLD_URI", None)
-os.environ.pop("MONGODB_LEGACY_URI", None)
 os.environ.update(BOT_TOKEN="123:TEST", ADMIN_IDS="1001", REVIEWER_IDS="1002",
                   ADMIN_API_TOKEN="test-token", BOT_USERNAME="GoldPassBot", GOLD_CHANNEL_ID="-100123")
 _cache = {}

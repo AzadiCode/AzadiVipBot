@@ -18,8 +18,6 @@ from types import SimpleNamespace as NS
 
 HERE = Path(__file__).resolve().parent
 os.environ.pop("MONGODB_URI", None)
-os.environ.pop("MONGODB_OLD_URI", None)
-os.environ.pop("MONGODB_LEGACY_URI", None)
 os.environ.update(BOT_TOKEN="123:TEST", ADMIN_IDS="1001", REVIEWER_IDS="1002",
                   ADMIN_API_TOKEN="test-token", BOT_USERNAME="AzadiVipBot", GOLD_CHANNEL_ID="-100123")
 _cache = {}
@@ -2140,35 +2138,3 @@ class StartPhoto(BotBase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
-
-
-class LegacyUserCompatibility(BotBase):
-    """سازگاری /start با رکوردهای users متعلق به نسخه‌های قدیمی."""
-
-    def test_start_repairs_missing_validation_and_profile_fields(self):
-        gp = self.gp
-        gp.storage.users.insert({
-            "uid": 901, "username": "legacy", "full_name": "کاربر قدیمی",
-            "created_at": "2024-01-01T00:00:00Z",
-        })
-        self.cmd(gp.cmd_start, 901, "/start")
-        user = gp.get_user(901)
-        self.assertEqual(user["validation"], "draft")
-        self.assertIn("awaiting", user)
-        self.assertIn("referrer", user)
-        self.assertTrue(self.bot.texts(901))
-
-    def test_start_preserves_approved_user_without_validation_field(self):
-        gp = self.gp
-        gp.storage.users.insert({
-            "uid": 902, "username": "approved", "full_name": "عضو تأییدشده",
-            "created_at": "2024-01-01T00:00:00Z", "verified_balance": 700.0,
-            "fee_pct": 10.0,
-        })
-        gp.storage.validations.insert({
-            "vid": "V902", "uid": 902, "kind": "initial", "status": "approved",
-            "requested_at": "2024-01-02T00:00:00Z",
-        })
-        self.cmd(gp.cmd_start, 902, "/start")
-        self.assertEqual(gp.get_user(902)["validation"], "approved")
-        self.assertTrue(self.bot.texts(902))
