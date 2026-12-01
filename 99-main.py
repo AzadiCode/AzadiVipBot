@@ -5,8 +5,12 @@
 
 USER_COMMANDS = {
     "start": cmd_start, "menu": cmd_menu, "help": cmd_help, "cancel": cmd_cancel,
-    "invite": cmd_invite,
+    "invite": cmd_invite, "support": cmd_support,
 }
+
+# فقط این سه فرمان در منوی کنار کادر گفت‌وگوی تلگرام نمایش داده می‌شوند.
+# سایر فرمان‌های عمومی همچنان برای سازگاری و استفاده مستقیم فعال می‌مانند.
+PUBLIC_COMMANDS = ("start", "menu", "support")
 
 # فرمان → (تابع، مجوز لازم)
 ADMIN_COMMANDS = {
@@ -26,7 +30,7 @@ ADMIN_COMMANDS = {
     "userhistory": (cmd_userhistory, "*"), "exportday": (cmd_exportday, "*"),
 }
 
-BOT_COMMANDS.extend(BotCommand(c, COMMAND_DESC[c]) for c in USER_COMMANDS)
+BOT_COMMANDS.extend(BotCommand(c, COMMAND_DESC[c]) for c in PUBLIC_COMMANDS)
 
 
 async def register_commands(bot: Bot):
@@ -34,7 +38,7 @@ async def register_commands(bot: Bot):
     try:
         await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeDefault())
         for uid in sorted(OWNER_IDS | REVIEWER_IDS):
-            names = list(USER_COMMANDS) + [c for c, (_, perm) in ADMIN_COMMANDS.items() if can(uid, perm)]
+            names = list(PUBLIC_COMMANDS) + [c for c, (_, perm) in ADMIN_COMMANDS.items() if can(uid, perm)]
             await bot.set_my_commands([BotCommand(c, COMMAND_DESC[c]) for c in names],
                                       scope=BotCommandScopeChat(uid))
     except TelegramError as e:

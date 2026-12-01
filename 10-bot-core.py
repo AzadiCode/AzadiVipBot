@@ -172,6 +172,14 @@ async def cmd_help(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return
     await show(update, t("rules", version=CONSENT_VERSION), kb([(BTN["support"], "m:sup")], menu_button()))
 
+async def cmd_support(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
+    """نمایش مستقیم راه ارتباط با پشتیبانی از منوی دستورهای تلگرام."""
+    if not is_private(update):
+        return
+    contact = cfg()["support_contact"]
+    await show(update, t("support", contact=contact) if contact else t("support_empty"),
+               kb(menu_button()))
+
 async def cmd_cancel(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     if not is_private(update):
         return

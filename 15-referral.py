@@ -118,6 +118,27 @@ def referral_screen(u: dict):
     return text, kb(*rows)
 
 
+async def send_referral_home(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict):
+    """سربرگ تصویری اختصاصی کاربر را بالای آمار و متن پورسانت نمایش می‌دهد."""
+    text, markup = referral_screen(u)
+    chat_id = update.effective_chat.id
+    # پیام قبلیِ دکمه‌ای حذف می‌شود تا سربرگ و متن، پشت سر هم و مرتب نمایش داده شوند.
+    q = update.callback_query
+    if q and q.message:
+        try:
+            await q.message.delete()
+        except TelegramError:
+            pass
+    if not cfg()["referral_enabled"]:
+        return await safe_send(ctx.bot, chat_id, text, markup)
+    try:
+        card = await referral_profile_card(ctx.bot, u)
+        await ctx.bot.send_photo(chat_id, photo=card)
+    except Exception:
+        log.exception("ساخت سربرگ پروفایل پورسانت ناموفق بود")
+    return await safe_send(ctx.bot, chat_id, text, markup)
+
+
 def referral_banner(uid: int) -> str:
     """متن بنر دعوت با لینک اختصاصی عضو (عکس بنر جدا و با /invitephoto تنظیم می‌شود)."""
     link = ref_link(uid)
@@ -135,6 +156,8 @@ def referral_guide_screen(u: dict):
 
 
 async def cb_referral(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, data: str):
+    if data == "m:ref":
+        return await send_referral_home(update, ctx, u)
     if data == "ref:guide":
         if not cfg()["referral_enabled"]:
             return await show(update, *referral_screen(u))
@@ -164,7 +187,7 @@ async def cmd_invite(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     tu = update.effective_user
     u = ensure_user(tu.id, tu.username or "", tu.full_name or "")
     set_awaiting(tu.id, None)
-    await show(update, *referral_screen(u))
+    await send_referral_home(update, ctx, u)
 
 
 async def handle_referral_start(bot: Bot, u: dict, code: str):
