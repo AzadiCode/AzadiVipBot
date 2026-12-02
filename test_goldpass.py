@@ -82,6 +82,8 @@ def fresh():
     """ماژول با پایگاه داده‌ی حافظه‌ی تازه و تنظیمات پیش‌فرض."""
     gp = load()
     gp.storage = gp.Storage()
+    gp.storage.settings.upsert({"key": "main"}, {"values": {          # قواعد قدیمی: مبنای موجودی و بدون محدودیت نسبی لات
+        "fee_basis": "balance", "lot_min_per_1000": None, "lot_max_per_1000": None}})
     gp._settings_cache.update(at=0.0, v=None)
     return gp
 

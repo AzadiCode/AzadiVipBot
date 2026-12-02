@@ -274,6 +274,35 @@ def _schedule_change(u: dict, **changes) -> str:
     return eff
 
 
+def group_label(key) -> str:
+    """نام گروه کارمزدی مطابق مبنای فعلی (لات یا موجودی) و آستانه‌های تنظیم‌شده."""
+    s = cfg()
+    if s.get("fee_basis") == "lot":
+        a, b = _lotfmt(s["fee_lot_tier1_max"]), _lotfmt(s["fee_lot_tier2_max"])
+        labels = {"low": f"لات تا {a}", "mid": f"لات بیشتر از {a} تا {b}", "high": f"لات بیشتر از {b}"}
+    else:
+        a, b = s["fee_tier1_max"], s["fee_tier2_max"]
+        labels = {"low": f"موجودی کمتر از {a:g} دلار", "mid": f"موجودی {a:g} تا {b:g} دلار",
+                  "high": f"موجودی بالاتر از {b:g} دلار"}
+    return _latin_digits(labels.get(key, "—"))
+
+
+def fee_tiers_text() -> str:
+    """خطوط نرخ کارمزد برای متن قوانین/ثبت‌نام، مطابق تنظیمات فعلی."""
+    s = cfg()
+    out = []
+    for key in ("low", "mid", "high"):
+        pct = s.get(f"fee_pct_{key}")
+        out.append(f"— {group_label(key)}: {_latin_digits(fmt_pct(pct)) if pct is not None else '—'}")
+    return "\n".join(out)
+
+
+def lot_range_for(balance):
+    """(حداقل، حداکثر) لات مجاز برای یک موجودی، آماده‌ی نمایش."""
+    lo, hi = lot_bounds_for_balance(balance, cfg())
+    return _lotfmt(lo), _lotfmt(hi)
+
+
 # ══════════════════════════════════════════════════════════════════════
 # ثبت‌نام (بخش ۳، ۴، ۵)
 # ══════════════════════════════════════════════════════════════════════
@@ -363,7 +392,7 @@ def approve_user(uid: int, actor: int, balance=None, fee_pct=None) -> dict:
         raise GoldError("err_no_consent")
     s = cfg()
     verified = D(balance) if balance is not None else D(u["declared_balance"])
-    grp = fee_group(verified, s)
+    grp = fee_group(verified, s, u.get("lot"))
     pct = D(fee_pct) if fee_pct is not None else grp["pct"]
     if pct is None:
         raise GoldError("err_group_pct_unset", uid=uid)
@@ -448,7 +477,8 @@ def set_verified_balance(uid: int, amount, actor: int) -> dict:
     n = norm_number(str(amount))
     if n is None or n <= 0:
         raise GoldError("err_balance")
-    grp = fee_group(n, cfg())
+    lot_now = (u.get("pending_change") or {}).get("lot", u.get("lot"))
+    grp = fee_group(n, cfg(), lot_now)
     patch_user(uid, verified_balance=float(n), last_verified_at=now_iso())
     if u["validation"] == "approved" and u.get("fee_pct") is not None:
         if grp["pct"] is None:
@@ -463,13 +493,25 @@ def set_lot(uid: int, lot, actor: int) -> dict:
     n = norm_number(str(lot))
     if n is None:
         raise GoldError("err_lot_invalid")
-    err = validate_lot(n, u.get("verified_balance") or u.get("declared_balance") or 0, cfg())
+    balance = u.get("verified_balance") or u.get("declared_balance") or 0
+    s = cfg()
+    err = validate_lot(n, balance, s)
     if err:
         raise GoldError(err[0], **err[1])
-    eff = _schedule_change(u, lot=float(n)) if u["validation"] == "approved" else None
+    changes = {"lot": float(n)}
+    if u["validation"] == "approved" and s.get("fee_basis") == "lot" and u.get("fee_pct") is not None:
+        # گروه کارمزدی تابع لات است؛ فقط اگر نرخ کاربر دستی تغییر نکرده باشد با لات جدید هماهنگ می‌شود
+        old_grp = fee_group(balance, s, u.get("lot"))
+        new_grp = fee_group(balance, s, n)
+        follows_group = old_grp["pct"] is not None and float(old_grp["pct"]) == float(u["fee_pct"])
+        if follows_group and new_grp["pct"] is not None and \
+                (float(new_grp["pct"]) != float(u["fee_pct"]) or new_grp["key"] != u.get("fee_group")):
+            changes.update(fee_pct=float(new_grp["pct"]), fee_group=new_grp["key"])
+    eff = _schedule_change(u, **changes) if u["validation"] == "approved" else None
     if eff is None:
         patch_user(uid, lot=float(n))
-    audit(actor, "member.lot", uid, {"lot": float(n), "effective_day": eff})
+    audit(actor, "member.lot", uid, {"lot": float(n), "effective_day": eff,
+                                     "pct": changes.get("fee_pct")})
     return get_user(uid)
 
 def set_fee_pct(uid: int, pct, actor: int) -> dict:

@@ -120,7 +120,7 @@ def user_card(u: dict) -> str:
     return t("a_user_card", uid=u["uid"], name=user_label(u), status=VALIDATION_FA[u["validation"]],
              declared=fmt_money(u["declared_balance"]) if u.get("declared_balance") else "—",
              verified=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
-             lot=fmt_lot(u["lot"]) if u.get("lot") else "—", group=GROUP_FA.get(u.get("fee_group"), "—"),
+             lot=fmt_lot(u["lot"]) if u.get("lot") else "—", group=group_label(u.get("fee_group")),
              pct=fmt_pct(u.get("fee_pct")), warnings=u.get("warnings", 0),
              restricted=Raw(t("a_restricted_yes", reason=u.get("restrict_reason", "")) if u.get("restricted") else t("a_word_no")),
              verified_at=fmt_dt(u.get("last_verified_at")),
@@ -410,9 +410,9 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     if act == "rev":
         u = need_user(_int(p[1]))
         v = latest_validation(u["uid"], "submitted")
-        grp = fee_group(u["declared_balance"], cfg()) if u.get("declared_balance") else {"key": "low", "pct": None}
+        grp = fee_group(u["declared_balance"], cfg(), u.get("lot")) if u.get("declared_balance") else {"key": "low", "pct": None}
         text = t("a_new_submission", name=user_label(u), uid=u["uid"], balance=fmt_money(u["declared_balance"] or 0),
-                 group=GROUP_FA[grp["key"]], pct=fmt_pct(grp["pct"]), lot=fmt_lot(u["lot"] or 0),
+                 group=group_label(grp["key"]), pct=fmt_pct(grp["pct"]), lot=fmt_lot(u["lot"] or 0),
                  consent=u.get("consent_version") or "—")
         return await send_review_card(bot, uid, text, v, review_kb(u["uid"]))
     if act == "vid":
@@ -425,7 +425,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         if act == "ap":
             u = approve_user(target, uid)
             await safe_send(bot, target, t("approved"), main_menu_kb())
-            return await safe_send(bot, uid, t("a_approved_ok", uid=target, group=GROUP_FA[u["fee_group"]],
+            return await safe_send(bot, uid, t("a_approved_ok", uid=target, group=group_label(u["fee_group"]),
                                                pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])), kb(_nav("adm:queue")))
         if act == "rj":
             set_awaiting(uid, {"type": "a_reject", "uid": target})
@@ -896,7 +896,7 @@ async def cmd_approve(update, ctx, uid):
     target = _int(ctx.args[0])
     u = approve_user(target, uid, fee_pct=ctx.args[1] if len(ctx.args) > 1 else None)
     await safe_send(ctx.bot, target, t("approved"), main_menu_kb())
-    await safe_send(ctx.bot, uid, t("a_approved_ok", uid=target, group=GROUP_FA[u["fee_group"]],
+    await safe_send(ctx.bot, uid, t("a_approved_ok", uid=target, group=group_label(u["fee_group"]),
                                     pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])))
     # کارت فقط پس از تأیید نهایی ساخته و در پیوی مالک آرشیو می‌شود.
     try:
@@ -920,6 +920,17 @@ async def cmd_setlot(update, ctx, uid):
 async def cmd_setfee(update, ctx, uid):
     u = set_fee_pct(_int(ctx.args[0]), ctx.args[1], uid)
     await safe_send(ctx.bot, uid, user_card(u))
+
+@admin_cmd("*", "/syncfees")
+async def cmd_syncfees(update, ctx, uid):
+    """بعد از تغییر پله‌های کارمزد یا محدوده‌ی لات، حساب اعضا را دوباره هماهنگ می‌کند."""
+    rep = sync_fees(actor=uid)
+    if rep.get("skipped"):
+        return await safe_send(ctx.bot, uid, t("a_syncfees_skipped"))
+    sent = await flush_user_notices(ctx.bot)
+    await safe_send(ctx.bot, uid, t("a_syncfees_done", checked=rep["checked"], lot_adjusted=rep["lot_adjusted"],
+                                   fee_now=rep["fee_now"], fee_scheduled=rep["fee_scheduled"],
+                                   custom=len(rep["custom"]), out_of_range=len(rep["out_of_range"]), sent=sent))
 
 @admin_cmd("validate", "/recheck شناسه [ساعت] علت", 2)
 async def cmd_recheck(update, ctx, uid):

@@ -82,6 +82,10 @@ def fresh():
     """ماژول با پایگاه داده‌ی حافظه‌ی تازه و تنظیمات پیش‌فرض."""
     gp = load()
     gp.storage = gp.Storage()
+    # تست‌های قدیمی با مبنای موجودی و بدون محدودیت نسبی لات نوشته شده‌اند؛ قواعد جدید در کلاس‌های خودشان
+    # (FeeByLot / LotBoundsAndMigration) با تنظیم صریح آزموده می‌شوند.
+    gp.storage.settings.upsert({"key": "main"}, {"values": {
+        "fee_basis": "balance", "lot_min_per_1000": None, "lot_max_per_1000": None}})
     gp._settings_cache.update(at=0.0, v=None)
     return gp
 
@@ -156,6 +160,45 @@ class LotRules(unittest.TestCase):
         self.assertIsNone(E.validate_lot("0.12", 250, s))
 
 
+SL = {**S, "fee_basis": "lot", "fee_lot_tier1_max": 0.05, "fee_lot_tier2_max": 0.30,
+      "lot_min_per_1000": 0.02, "lot_max_per_1000": 0.10}
+
+
+class FeeByLotEngine(unittest.TestCase):
+    def test_lot_tiers_ignore_balance(self):
+        for balance in (50, 1000, 100000):                      # موجودی هیچ اثری ندارد
+            self.assertEqual(E.fee_group(balance, SL, "0.05"), {"key": "low", "pct": D(30)})
+            self.assertEqual(E.fee_group(balance, SL, "0.06")["pct"], D(20))
+            self.assertEqual(E.fee_group(balance, SL, "0.30")["pct"], D(20))
+            self.assertEqual(E.fee_group(balance, SL, "0.31")["pct"], D(10))
+
+    def test_balance_basis_is_still_available(self):
+        self.assertEqual(E.fee_group(5000, {**SL, "fee_basis": "balance"}, "0.01")["pct"], D(10))
+
+    def test_lot_basis_without_lot_falls_back_to_balance(self):
+        self.assertEqual(E.fee_group(80, SL, None)["key"], "low")
+
+    def test_lot_bounds_per_balance(self):
+        self.assertEqual(E.lot_bounds_for_balance(1000, SL), (D("0.02"), D("0.10")))
+        self.assertEqual(E.lot_bounds_for_balance(5000, SL), (D("0.10"), D("0.50")))
+        self.assertEqual(E.lot_bounds_for_balance(250, SL), (D("0.01"), D("0.02")))
+        self.assertEqual(E.lot_bounds_for_balance(50, SL), (D("0.01"), D("0.01")))     # حساب خیلی کوچک همیشه lot_min دارد
+        self.assertEqual(E.lot_bounds_for_balance(50000, SL), (D("1.00"), D("1.0")))   # سقف مطلق lot_max
+
+    def test_validate_min_and_max_per_balance(self):
+        self.assertIsNone(E.validate_lot("0.02", 1000, SL))
+        self.assertIsNone(E.validate_lot("0.10", 1000, SL))
+        too_low, too_high = E.validate_lot("0.01", 1000, SL), E.validate_lot("0.11", 1000, SL)
+        self.assertEqual(too_low[0], "err_lot_ratio_min")
+        self.assertEqual(too_high[0], "err_lot_ratio")
+        self.assertEqual((too_low[1]["min_lot"], too_low[1]["max_lot"]), ("0.02", "0.10"))
+
+    def test_nearest_valid_lot(self):
+        self.assertEqual(E.nearest_valid_lot("0.50", 1000, SL), D("0.10"))
+        self.assertEqual(E.nearest_valid_lot("0.01", 1000, SL), D("0.02"))
+        self.assertEqual(E.nearest_valid_lot("0.05", 1000, SL), D("0.05"))
+
+
 class Levels(unittest.TestCase):
     def test_directions(self):
         self.assertIsNone(E.validate_levels("BUY", 2650, 2640, [2660]))
@@ -208,6 +251,181 @@ class Base(unittest.TestCase):
         s = gp.create_signal(OWNER, {"direction": direction, "entry_low": D(entry), "entry_high": D(entry),
                                      "sl": D(sl), "tps": [D(x) for x in tps]})
         return gp.publish_signal(s["sid"], OWNER) if publish else s
+
+
+class LotBoundsAndMigration(Base):
+    """کارمزد بر پایه‌ی لات + حداقل/حداکثر لات نسبت به موجودی + هماهنگ‌سازی حساب اعضای فعلی."""
+
+    def lot_mode(self):
+        gp = self.gp
+        gp.set_setting("fee_basis", "lot", OWNER)
+        gp.set_setting("lot_min_per_1000", "0.02", OWNER)
+        gp.set_setting("lot_max_per_1000", "0.10", OWNER)
+
+    # ── ثبت‌نام و تأیید ──
+    def test_registration_rejects_lot_outside_balance_range(self):
+        gp = self.gp
+        self.lot_mode()
+        gp.ensure_user(5); gp.reg_begin(5)
+        self.assertIsNone(gp.reg_balance(5, "1000"))
+        self.assertEqual(gp.reg_lot(5, "0.01")[0], "err_lot_ratio_min")     # برای ۱۰۰۰ دلار خیلی کم
+        self.assertEqual(gp.reg_lot(5, "0.50")[0], "err_lot_ratio")         # برای مدیریت سرمایه خیلی زیاد
+        self.assertIsNone(gp.reg_lot(5, "0.05"))
+        text = gp.t("err_lot_ratio_min", min_lot="0.02", max_lot="0.10")
+        self.assertIn("0.02", text); self.assertIn("0.10", text)
+
+    def test_fee_group_follows_lot_not_balance(self):
+        self.lot_mode()
+        mid = self.member(6, balance=5000, lot="0.10")                       # موجودی بالا ولی لات ۰٫۱۰ ⇒ گروه دوم
+        self.assertEqual((mid["fee_pct"], mid["fee_group"]), (20.0, "mid"))
+        low = self.member(8, balance=1000, lot="0.05")                       # موجودی ۱۰۰۰ قبلاً ۱۰٪ می‌شد
+        self.assertEqual((low["fee_pct"], low["fee_group"]), (30.0, "low"))
+        high = self.member(7, balance=5000, lot="0.40")
+        self.assertEqual((high["fee_pct"], high["fee_group"]), (10.0, "high"))
+
+    # ── تغییر لات ──
+    def test_set_lot_moves_fee_group_from_next_trading_day(self):
+        gp = self.gp
+        self.lot_mode()
+        self.member(9, balance=5000, lot="0.10")                              # mid / 20٪
+        u = gp.set_lot(9, "0.40", OWNER)                                      # گروه سوم
+        pc = u["pending_change"]
+        self.assertEqual((pc["lot"], pc["fee_pct"], pc["fee_group"]), (0.40, 10.0, "high"))
+        self.assertEqual((u["lot"], u["fee_pct"]), (0.10, 20.0))              # امروز همه‌چیز مثل قبل
+
+    def test_set_lot_rejects_out_of_range_lot(self):
+        self.lot_mode()
+        self.member(11, balance=1000, lot="0.05")
+        with self.assertRaises(self.gp.GoldError):
+            self.gp.set_lot(11, "0.50", OWNER)
+
+    def test_manual_fee_is_kept_when_lot_changes(self):
+        gp = self.gp
+        self.lot_mode()
+        self.member(10, balance=5000, lot="0.10")
+        gp.patch_user(10, fee_pct=12.0)                                       # نرخ دستی ادمین
+        u = gp.set_lot(10, "0.40", OWNER)
+        self.assertEqual(u["pending_change"]["lot"], 0.40)
+        self.assertNotIn("fee_pct", u["pending_change"])                      # نرخ دستی بازنویسی نمی‌شود
+
+    # ── هماهنگ‌سازی اعضای فعلی ──
+    def test_sync_applies_now_when_no_participation_today(self):
+        gp = self.gp
+        self.member(21, balance=5000, lot="0.10")                             # قدیمی: ۱۰٪
+        self.assertEqual(gp.get_user(21)["fee_pct"], 10.0)
+        self.lot_mode()
+        rep = gp.sync_fees(actor=OWNER)
+        u = gp.get_user(21)
+        self.assertEqual((u["fee_pct"], u["fee_group"]), (20.0, "mid"))       # هنوز مشارکتی نبوده ⇒ همین الان
+        self.assertIsNone(u.get("pending_change"))
+        self.assertEqual(rep["fee_now"], 1)
+        note = [n for n in u["notices"] if n["key"] == "fee_basis_notice"][0]
+        self.assertIn("20", note["params"]["pct"])
+
+    def test_sync_schedules_for_tomorrow_when_member_already_participated_today(self):
+        gp = self.gp
+        self.member(23, balance=5000, lot="0.10")
+        sig = self.signal()
+        self.assertEqual(gp.participate(23, sig["sid"])["status"], "ok")
+        self.lot_mode()
+        rep = gp.sync_fees(actor=OWNER)
+        u = gp.get_user(23)
+        self.assertEqual(u["fee_pct"], 10.0)                                  # مشارکت امروز با نرخ قبلی می‌ماند
+        self.assertEqual(u["pending_change"]["fee_pct"], 20.0)
+        self.assertEqual(rep["fee_scheduled"], 1)
+
+    def test_sync_keeps_manual_fee(self):
+        gp = self.gp
+        self.member(24, balance=5000, lot="0.10")
+        gp.patch_user(24, fee_pct=12.0)
+        self.lot_mode()
+        rep = gp.sync_fees(actor=OWNER)
+        self.assertIn(24, rep["custom"])
+        self.assertEqual(gp.get_user(24)["fee_pct"], 12.0)
+
+    def test_sync_clamps_lot_for_member_without_history(self):
+        gp = self.gp
+        self.member(30, balance=1000, lot="0.50")                             # با قوانین قدیمی مجاز بود
+        self.lot_mode()
+        rep = gp.sync_fees(actor=OWNER)
+        u = gp.get_user(30)
+        self.assertEqual(u["lot"], 0.10)                                      # به سقف مجاز برای ۱۰۰۰ دلار رسید
+        self.assertEqual((u["fee_pct"], u["fee_group"]), (20.0, "mid"))       # و نرخ با لات جدید حساب شد
+        self.assertEqual(rep["lot_adjusted"], 1)
+        self.assertTrue(any(n["key"] == "lot_adjusted_notice" for n in u["notices"]))
+
+    def test_sync_raises_too_low_lot_to_minimum(self):
+        gp = self.gp
+        self.member(34, balance=5000, lot="0.01")                             # برای ۵۰۰۰ دلار خیلی کم
+        self.lot_mode()
+        gp.sync_fees(actor=OWNER)
+        self.assertEqual(gp.get_user(34)["lot"], 0.10)
+
+    def test_sync_never_changes_lot_of_member_with_history(self):
+        gp = self.gp
+        self.member(22, balance=1000, lot="0.50")
+        sig = self.signal()
+        self.assertEqual(gp.participate(22, sig["sid"])["status"], "ok")
+        self.lot_mode()
+        rep = gp.sync_fees(actor=OWNER)
+        self.assertEqual(gp.get_user(22)["lot"], 0.50)                        # سابقه دارد: بدون اجازه‌ی خودش دست نمی‌زنیم
+        self.assertIn(22, rep["out_of_range"])
+        self.assertEqual(rep["lot_adjusted"], 0)
+
+    def test_sync_does_not_touch_pending_members_fee_but_fixes_their_lot(self):
+        gp = self.gp
+        u = self.member(35, balance=1000, lot="0.50", approve=False)          # در انتظار بررسی
+        self.lot_mode()
+        gp.sync_fees(actor=OWNER)
+        u = gp.get_user(35)
+        self.assertEqual(u["lot"], 0.10)
+        self.assertIsNone(u["fee_pct"])                                       # نرخ هنگام تأیید محاسبه می‌شود
+        self.assertEqual(gp.approve_user(35, OWNER)["fee_pct"], 20.0)
+
+    def test_sync_is_idempotent_and_skipped_in_balance_mode(self):
+        gp = self.gp
+        self.member(31, balance=1000, lot="0.50")
+        self.assertTrue(gp.sync_fees(actor=OWNER).get("skipped"))             # fee_basis=balance
+        self.lot_mode()
+        gp.sync_fees(actor=OWNER)
+        again = gp.sync_fees(actor=OWNER)
+        self.assertEqual((again["lot_adjusted"], again["fee_now"], again["fee_scheduled"]), (0, 0, 0))
+
+    def test_startup_migration_runs_once(self):
+        gp = self.gp
+        self.member(32, balance=5000, lot="0.10")
+        self.lot_mode()
+        gp.migrate_fee_basis()
+        self.assertEqual(gp.get_user(32)["fee_pct"], 20.0)
+        gp.patch_user(32, fee_pct=15.0)                                       # تغییر دستی بعد از مهاجرت
+        gp.migrate_fee_basis()                                                # بار دوم خودکار اجرا نمی‌شود
+        self.assertEqual(gp.get_user(32)["fee_pct"], 15.0)
+
+    def test_notices_are_sent_once_and_cleared(self):
+        gp = self.gp
+        self.member(33, balance=5000, lot="0.10")
+        self.lot_mode()
+        gp.sync_fees(actor=OWNER)
+        bot = FakeBot()
+        self.assertGreaterEqual(asyncio.run(gp.flush_user_notices(bot)), 1)
+        self.assertEqual(gp.get_user(33)["notices"], [])
+        self.assertEqual(asyncio.run(gp.flush_user_notices(bot)), 0)
+        self.assertTrue(any("به‌روزرسانی قوانین کارمزد" in x[2] for x in bot.sent))
+
+    def test_new_texts_render(self):
+        gp = self.gp
+        self.lot_mode()
+        txt = gp.t("ask_lot", lot_min="0.01", lot_max="1", lot_step="0.01", lot_lo="0.02",
+                   lot_hi="0.10", balance="$1000", fee_tiers=gp.Raw(gp.fee_tiers_text()))
+        self.assertIn("0.02 تا 0.10", txt)
+        tiers = gp.fee_tiers_text()
+        self.assertIn("لات تا 0.05: 30٪", tiers)
+        self.assertIn("لات بیشتر از 0.30: 10٪", tiers)
+        self.assertIn("لات تا 0.05", gp.t("rules"))
+        self.assertNotIn("100 دلار", gp.t("rules"))
+        self.assertIn("syncfees", gp.ADMIN_COMMANDS)
+        self.assertIn("syncfees", gp.COMMAND_DESC)
+        self.assertIn("/syncfees", "\n".join(gp.TEXTS.values()))
 
 
 class Registration(Base):
@@ -720,7 +938,8 @@ class TextStandards(unittest.TestCase):
         gp = self.gp
         self.assertIn("Azadi Vip", gp.t("welcome"))
         self.assertIn("تعهدات و قوانین", gp.BTN["rules"])
-        self.assertIn("10٪", gp.TEXTS["rules"])
+        self.assertIn("{fee_tiers}", gp.TEXTS["rules"])               # نرخ‌ها پویا و از تنظیمات پر می‌شوند
+        self.assertIn("10٪", gp.t("rules"))
         self.assertNotIn("GOLD PASS", "\n".join(gp.TEXTS.values()))
         self.assertNotIn("نسخه {version}", gp.TEXTS["rules"])
 

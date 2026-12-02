@@ -20,7 +20,7 @@ ADMIN_COMMANDS = {
     "warn": (cmd_warn, "exceptions"), "restrict": (cmd_restrict, "exceptions"),
     "unrestrict": (cmd_unrestrict, "exceptions"), "suspend": (cmd_suspend, "exceptions"),
     "unsuspend": (cmd_unsuspend, "exceptions"),
-    "setbalance": (cmd_setbalance, "*"), "setlot": (cmd_setlot, "*"), "setfee": (cmd_setfee, "*"),
+    "setbalance": (cmd_setbalance, "*"), "syncfees": (cmd_syncfees, "*"), "setlot": (cmd_setlot, "*"), "setfee": (cmd_setfee, "*"),
     "newsignal": (cmd_newsignal, "*"), "signalhelp": (cmd_signalhelp, "*"), "revise": (cmd_revise, "*"),
     "closesignal": (cmd_closesignal, "*"), "correctsignal": (cmd_correctsignal, "*"),
     "cancelsignal": (cmd_cancelsignal, "*"), "participants": (cmd_participants, "*"),
@@ -77,6 +77,7 @@ async def _post_init(app: Application):
                              asyncio.create_task(warmup_referral_cards(app.bot), name="card-warmup")]
     bot_ready_event.set()
     log.info(f"ربات @{BOT_USERNAME} آماده است")
+    app.bot_data["tasks"].append(asyncio.create_task(flush_user_notices(app.bot), name="user-notices"))
 
 
 async def _post_shutdown(app: Application):
@@ -155,6 +156,7 @@ def main():
     if not startup_checks():
         sys.exit(1)
     migrate_database()                       # مهاجرت خودکار داده‌ی قدیمی (بی‌خطر و تکراری‌پذیر)
+    migrate_fee_basis()                      # هماهنگ‌سازی حساب اعضا با کارمزد بر پایه‌ی لات (یک‌بار)
     threading.Thread(target=run_api, daemon=True, name="api").start()
     if WEBHOOK_URL:
         log.info("حالت وب‌هوک")

@@ -85,7 +85,7 @@ async def show_account(update: Update, u: dict):
         pending = t("account_pending_change", day=pc["effective_day"], change="، ".join(parts))
     text = t("account_card", status=VALIDATION_FA[u["validation"]],
              balance=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
-             lot=fmt_lot(u["lot"]), group=GROUP_FA.get(u.get("fee_group"), "—"),
+             lot=fmt_lot(u["lot"]), group=group_label(u.get("fee_group")),
              pct=fmt_pct(u.get("fee_pct")), warnings=u.get("warnings", 0), pending=Raw(pending))
     markup = kb([(BTN["recheck"], "m:req")], menu_button())
     # کارت تصویری حساب (از قبل ساخته‌شده؛ فقط file_id ارسال می‌شود). برای کاربر تأییدنشده یا خطا ⇒ همان نسخه‌ی متنی.

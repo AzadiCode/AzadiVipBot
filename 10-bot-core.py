@@ -131,8 +131,11 @@ async def send_reg_prompt(update: Update, u: dict):
     if step == "balance":
         await show(update, t("ask_balance"))
     elif step == "lot":
+        lot_lo, lot_hi = lot_range_for(u.get("declared_balance") or 0)
         await show(update, t("ask_lot", lot_min=fmt_lot(s["lot_min"]), lot_max=fmt_lot(s["lot_max"]),
-                             lot_step=fmt_lot(s["lot_step"])))
+                             lot_step=fmt_lot(s["lot_step"]), lot_lo=lot_lo, lot_hi=lot_hi,
+                             balance=fmt_money(u.get("declared_balance") or 0),
+                             fee_tiers=Raw(fee_tiers_text())))
     elif step == "video":
         await show(update, t("ask_video"))
     elif step == "consent":
@@ -319,10 +322,10 @@ async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
 async def notify_submission(bot: Bot, u: dict, kind: str):
     """کارت بررسی همراه ویدئو برای ادمین‌ها/بازبین‌ها."""
     v = latest_validation(u["uid"], "submitted")
-    grp = fee_group(u["declared_balance"], cfg()) if u.get("declared_balance") else None
+    grp = fee_group(u["declared_balance"], cfg(), u.get("lot")) if u.get("declared_balance") else None
     if kind == "initial":
         text = t("a_new_submission", name=user_label(u), uid=u["uid"], balance=fmt_money(u["declared_balance"]),
-                 group=GROUP_FA[grp["key"]], pct=fmt_pct(grp["pct"]), lot=fmt_lot(u["lot"]),
+                 group=group_label(grp["key"]), pct=fmt_pct(grp["pct"]), lot=fmt_lot(u["lot"]),
                  consent=u["consent_version"])
     else:
         text = t("a_recheck_submission", name=user_label(u), uid=u["uid"],

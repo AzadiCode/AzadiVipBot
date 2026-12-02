@@ -10,7 +10,7 @@
 
 import re
 from datetime import datetime, timedelta, timezone, date, time as _dtime
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, ROUND_FLOOR, ROUND_CEILING
 from zoneinfo import ZoneInfo
 
 
@@ -23,11 +23,22 @@ def _q2(x) -> Decimal:
 
 
 # ── گروه کارمزدی (بخش ۳.۳) ─────────────────────────────────────────────
-def fee_group(balance, s: dict) -> dict:
+def fee_group(balance, s: dict, lot=None) -> dict:
     """
-    کمتر از tier1 ⇒ low | از tier1 تا tier2 (شامل tier2) ⇒ mid | بالاتر ⇒ high
-    درصد گروه بالاتر از سقف دوم طبق تنظیمات، به‌صورت پیش‌فرض ۱۰٪ است.
+    گروه کارمزدی. مبنا با تنظیم fee_basis تعیین می‌شود:
+      • lot (پیش‌فرض، وقتی لات داده شده): لات ≤ tier1 ⇒ low | ≤ tier2 ⇒ mid | بالاتر ⇒ high
+      • balance: موجودی < tier1 ⇒ low | ≤ tier2 ⇒ mid | بالاتر ⇒ high
+    اگر fee_basis=lot ولی لات هنوز مشخص نیست (مثلاً پیش از انتخاب لات)، از موجودی استفاده می‌شود.
     """
+    if s.get("fee_basis", "balance") == "lot" and lot is not None:
+        v = _D(lot)
+        if v <= _D(s.get("fee_lot_tier1_max", "0.05")):
+            key, pct = "low", s["fee_pct_low"]
+        elif v <= _D(s.get("fee_lot_tier2_max", "0.30")):
+            key, pct = "mid", s["fee_pct_mid"]
+        else:
+            key, pct = "high", s.get("fee_pct_high")
+        return {"key": key, "pct": None if pct is None else _D(pct)}
     b = _D(balance)
     if b < _D(s["fee_tier1_max"]):
         key, pct = "low", s["fee_pct_low"]
@@ -40,12 +51,31 @@ def fee_group(balance, s: dict) -> dict:
 
 # ── لات ثابت (بخش ۳.۲) ─────────────────────────────────────────────────
 def lot_max_for_balance(balance, s: dict):
-    """حداکثر لات مجاز؛ اگر سقف نسبی تنظیم نشده باشد lot_max."""
+    """حداکثر لات مجاز (بدون گرد کردن)؛ اگر سقف نسبی تنظیم نشده باشد lot_max."""
     cap = _D(s["lot_max"])
     ratio = s.get("lot_max_per_1000")
     if ratio:
         cap = min(cap, _D(balance) / Decimal(1000) * _D(ratio))
     return cap
+
+
+def lot_bounds_for_balance(balance, s: dict):
+    """
+    (حداقل، حداکثر) لات مجاز برای یک موجودی، گردشده روی گام لات:
+    حداقل رو به بالا و حداکثر رو به پایین گرد می‌شود. حساب‌های خیلی کوچک همیشه حداقل lot_min را دارند
+    (سقف هیچ‌وقت از lot_min پایین‌تر نمی‌رود) و حداقل هیچ‌وقت از حداکثر بیشتر نمی‌شود.
+    """
+    step, lot_min = _D(s["lot_step"]), _D(s["lot_min"])
+    hi = lot_max_for_balance(balance, s)
+    lo = lot_min
+    r_min = s.get("lot_min_per_1000")
+    if r_min:
+        lo = max(lo, _D(balance) / Decimal(1000) * _D(r_min))
+    hi = (hi / step).to_integral_value(ROUND_FLOOR) * step
+    lo = (lo / step).to_integral_value(ROUND_CEILING) * step
+    hi = max(hi, lot_min)
+    lo = min(lo, hi)
+    return lo, hi
 
 
 def _lotfmt(x) -> str:
@@ -64,10 +94,18 @@ def validate_lot(lot, balance, s: dict):
         return "err_lot_range", {"lot_min": _lotfmt(s["lot_min"]), "lot_max": _lotfmt(s["lot_max"])}
     if lot % _D(s["lot_step"]) != 0:
         return "err_lot_step", {"lot_step": _lotfmt(s["lot_step"])}
-    cap = lot_max_for_balance(balance, s)
-    if lot > cap:
-        return "err_lot_ratio", {"max_lot": _q2(cap)}
+    lo, hi = lot_bounds_for_balance(balance, s)
+    if lot > hi:
+        return "err_lot_ratio", {"max_lot": _lotfmt(hi), "min_lot": _lotfmt(lo)}
+    if lot < lo:
+        return "err_lot_ratio_min", {"max_lot": _lotfmt(hi), "min_lot": _lotfmt(lo)}
     return None
+
+
+def nearest_valid_lot(lot, balance, s: dict):
+    """نزدیک‌ترین لات مجاز به lot برای این موجودی (برای هماهنگ‌سازی خودکار)."""
+    lo, hi = lot_bounds_for_balance(balance, s)
+    return min(max(_D(lot), lo), hi)
 
 
 # ── سطوح سیگنال ─────────────────────────────────────────────────────────
