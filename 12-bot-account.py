@@ -75,8 +75,7 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 # ══════════════════════════════════════════════════════════════════════
 # نمایش‌ها
 # ══════════════════════════════════════════════════════════════════════
-async def show_panel(update: Update, u: dict):
-    """پنل کاربری = صفحه‌ی اصلیِ عضو: کارت مشخصات حساب + منوی اصلی زیر آن."""
+def panel_text(u: dict) -> str:
     pc = u.get("pending_change")
     pending = ""
     if pc:
@@ -84,13 +83,27 @@ async def show_panel(update: Update, u: dict):
         if "lot" in pc: parts.append(t("a_pending_lot", value=fmt_lot(pc["lot"])))
         if "fee_pct" in pc: parts.append(t("a_pending_fee", value=fmt_pct(pc["fee_pct"])))
         pending = t("account_pending_change", day=pc["effective_day"], change="، ".join(parts))
-    text = t("account_card", status=VALIDATION_FA[u["validation"]],
+    return t("account_card", status=VALIDATION_FA[u["validation"]],
              balance=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
              lot=fmt_lot(u["lot"]), group=group_label(u.get("fee_group")),
              pct=fmt_pct(u.get("fee_pct")),
              warnings=Raw(t("account_warnings_line", count=u["warnings"]) if u.get("warnings") else ""),
              pending=Raw(pending))
-    markup = main_menu_kb()
+
+async def send_panel(bot, chat_id, u: dict, intro: str = ""):
+    """پنل کاربری (کارت تصویری + متن + منوی اصلی) را مستقیم می‌فرستد؛ اگر ساخت یا ارسال عکس خطا بدهد، همان متن بدون عکس می‌رود."""
+    text = (intro + "\n\n" if intro else "") + panel_text(u)
+    photo = None
+    if u.get("validation") == "approved" or u.get("approved_at"):
+        try:
+            photo = await account_profile_card(bot, u)
+        except Exception:
+            log.exception("ساخت کارت حساب ناموفق بود؛ نسخه متنی ارسال می‌شود")
+    return await send_card(bot, chat_id, text, main_menu_kb(), photo=photo)
+
+async def show_panel(update: Update, u: dict):
+    """پنل کاربری = صفحه‌ی اصلیِ عضو: کارت مشخصات حساب + منوی اصلی زیر آن."""
+    text, markup = panel_text(u), main_menu_kb()
     # کارت تصویری حساب (از قبل ساخته‌شده؛ فقط file_id ارسال می‌شود). برای کاربر تأییدنشده یا خطا ⇒ همان نسخه‌ی متنی.
     if u.get("validation") == "approved" or u.get("approved_at"):
         try:

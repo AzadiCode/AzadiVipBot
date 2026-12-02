@@ -424,7 +424,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         target = _int(p[1])
         if act == "ap":
             u = approve_user(target, uid)
-            await safe_send(bot, target, t("approved"), main_menu_kb())
+            await send_panel(bot, target, get_user(target), intro=t("approved"))
             return await safe_send(bot, uid, t("a_approved_ok", uid=target, group=group_label(u["fee_group"]),
                                                pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])), kb(_nav("adm:queue")))
         if act == "rj":
@@ -895,7 +895,7 @@ async def cmd_audit(update, ctx, uid):
 async def cmd_approve(update, ctx, uid):
     target = _int(ctx.args[0])
     u = approve_user(target, uid, fee_pct=ctx.args[1] if len(ctx.args) > 1 else None)
-    await safe_send(ctx.bot, target, t("approved"), main_menu_kb())
+    await send_panel(ctx.bot, target, get_user(target), intro=t("approved"))
     await safe_send(ctx.bot, uid, t("a_approved_ok", uid=target, group=group_label(u["fee_group"]),
                                     pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])))
     # کارت فقط پس از تأیید نهایی ساخته و در پیوی مالک آرشیو می‌شود.
