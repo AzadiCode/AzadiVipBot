@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 # ═══ 12-bot-account ═══
-# حساب کاربری عضو (بخش ۱۶): حساب من، سیگنال‌های فعال، آرشیو، گزارش عملکرد،
+# حساب کاربری عضو (بخش ۱۶): پنل کاربری (صفحه‌ی اصلی)، سیگنال‌های فعال، آرشیو، گزارش عملکرد،
 # صورت‌حساب‌ها، درخواست بررسی/تغییر، گزارش مشکل (استثنا) و پشتیبانی.
 
 _SID_RE = re.compile(r"G\d{6}-\d{2}")
@@ -42,7 +42,7 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await show(update, t("performance_menu"),
                           kb([(BTN["report"], "m:rep"), (BTN["invoice"], "m:inv")], menu_button()))
     if data == "m:acct":
-        return await show_account(update, u)
+        return await send_home(update, u)
     if data == "m:sigs":
         return await show_active_signals(update, u)
     if data == "m:arch":
@@ -75,7 +75,8 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 # ══════════════════════════════════════════════════════════════════════
 # نمایش‌ها
 # ══════════════════════════════════════════════════════════════════════
-async def show_account(update: Update, u: dict):
+async def show_panel(update: Update, u: dict):
+    """پنل کاربری = صفحه‌ی اصلیِ عضو: کارت مشخصات حساب + منوی اصلی زیر آن."""
     pc = u.get("pending_change")
     pending = ""
     if pc:
@@ -86,8 +87,10 @@ async def show_account(update: Update, u: dict):
     text = t("account_card", status=VALIDATION_FA[u["validation"]],
              balance=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
              lot=fmt_lot(u["lot"]), group=group_label(u.get("fee_group")),
-             pct=fmt_pct(u.get("fee_pct")), warnings=u.get("warnings", 0), pending=Raw(pending))
-    markup = kb([(BTN["recheck"], "m:req")], menu_button())
+             pct=fmt_pct(u.get("fee_pct")),
+             warnings=Raw(t("account_warnings_line", count=u["warnings"]) if u.get("warnings") else ""),
+             pending=Raw(pending))
+    markup = main_menu_kb()
     # کارت تصویری حساب (از قبل ساخته‌شده؛ فقط file_id ارسال می‌شود). برای کاربر تأییدنشده یا خطا ⇒ همان نسخه‌ی متنی.
     if u.get("validation") == "approved" or u.get("approved_at"):
         try:

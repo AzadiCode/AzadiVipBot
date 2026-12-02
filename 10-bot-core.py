@@ -70,6 +70,11 @@ async def show(update: Update, text: str, markup=None):
         except BadRequest as e:
             if "not modified" in str(e).lower():
                 return
+            if q.message.photo:                                   # پیام عکس‌دار (پنل کاربری) را نمی‌شود ویرایش متنی کرد؛ جایگزین می‌شود
+                try:
+                    await q.message.delete()
+                except TelegramError:
+                    pass
         except TelegramError:
             pass
     chat = update.effective_chat
@@ -91,7 +96,7 @@ def main_menu_kb() -> InlineKeyboardMarkup:
     """منوی اصلی خلوت؛ جزئیات هر بخش در زیرمنوی همان بخش قرار دارد."""
     return kb(
         [(BTN["signals_menu"], "m:signals_menu"), (BTN["performance_menu"], "m:performance_menu")],
-        [(BTN["account"], "m:acct"), (BTN["help_menu"], "m:help_menu")],
+        [(BTN["recheck"], "m:req"), (BTN["help_menu"], "m:help_menu")],
         [(BTN["ref_menu"], "m:ref")],
     )
 
@@ -116,7 +121,7 @@ async def send_home(update: Update, u: dict):
             else:
                 await show(update, t("welcome"), reg_start_kb())
     elif v == "approved":
-        await show(update, t("menu_title", status=VALIDATION_FA[v]), main_menu_kb())
+        await show_panel(update, u)
     elif v == "pending":
         await show(update, t("status_pending"), kb([(BTN["support"], "m:sup")]))
     elif v == "resubmit":

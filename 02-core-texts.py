@@ -80,7 +80,6 @@ BTN = {
     "send_video": "ارسال اسکرین رکورد",
     "recheck": "تغییر اطلاعات حساب",
     "main": "منوی اصلی",
-    "account": "حساب من",
     "active_signals": "سیگنال‌های فعال",
     "support": "پشتیبانی",
     "report_issue": "گزارش مشکل",
@@ -151,7 +150,7 @@ BTN = {
     "a_m_rejected": "ردشده",
     "a_m_all": "همه",
     # دعوت و درآمد
-    "ref_menu": "پورسانت دلاری$",
+    "ref_menu": "درامد دلاری بدون سرمایه اولیه",
     "ref_guide": "راهنمای کسب درآمد",
     "ref_share": "دریافت بنر اختصاصی",
     "ref_withdraw": "درخواست برداشت",
@@ -171,7 +170,7 @@ BTN_STYLE = {
     "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger",
     "rules": "primary", "view_receipt": "primary", "signals_menu": "primary", "performance_menu": "primary",
     "help_menu": "primary", "archive": "primary", "report": "primary", "invoice": "primary",
-    "send_video": "primary", "recheck": "primary", "account": "primary", "active_signals": "primary",
+    "send_video": "primary", "recheck": "primary", "active_signals": "primary",
     "support": "primary", "report_issue": "primary", "req_lot": "primary", "req_balance": "primary",
     "a_recheck": "primary", "a_evidence": "primary", "a_new_signal": "primary", "a_close_sig": "primary",
     "a_settle": "primary", "a_close_day": "primary",
@@ -579,13 +578,6 @@ TEXTS = {
     ),
 
     # منوی اصلی و زیرمنوها
-    "menu_title": (
-        "<b>✦ Azadi Vip</b>\n"
-        "\n"
-        "خوش اومدی! برای ادامه، یکی از بخش‌های زیر رو انتخاب کن.\n"
-        "\n"
-        "<b>◆ وضعیت عضویت:</b> {status}"
-    ),
     "signals_menu": (
         "<b>✦ سیگنال‌ها و آرشیو</b>\n"
         "\n"
@@ -602,15 +594,16 @@ TEXTS = {
         "قوانین و تعهدات عضویت، گزارش مشکل و راه ارتباط با پشتیبانی از همین بخش در دسترسه."
     ),
     "account_card": (
-        "<b>✦ حساب من</b>\n"
+        "<b>✦ پنل کاربری</b>\n"
         "\n"
-        "◆ وضعیت عضویت: {status}\n"
-        "◆ موجودی تأییدشده: {balance}\n"
+        "◆ وضعیت: {status}\n"
+        "◆ موجودی: {balance}\n"
         "◆ لات ثابت: {lot}\n"
-        "◆ گروه کارمزدی: {group}\n"
-        "◆ سهم کارمزد مجموعه: {pct}\n"
-        "◆ اخطارها: {warnings}{pending}"
+        "◆ سهم کارمزد: {pct} ({group}){warnings}{pending}\n"
+        "\n"
+        "یکی از بخش‌های زیر رو انتخاب کن."
     ),
+    "account_warnings_line": "\n◆ اخطارها: {count}",
     "account_pending_change": "\n\n◆ <b>تغییر در انتظار اعمال</b>\nاز روز {day}: {change}",
     "signals_active_title": "<b>✦ سیگنال‌های فعال</b>",
     "signals_active_empty": "○ فعلاً سیگنال فعالی وجود نداره. با انتشار سیگنال جدید، اعلانش در کانال قرار می‌گیره.",

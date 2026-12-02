@@ -694,7 +694,7 @@ class TextStandards(unittest.TestCase):
             self.assertLessEqual(len(v), 40, k)
 
     def test_buttons_have_no_automatic_glyph_prefix(self):
-        for key in ("main", "account", "signals_menu", "performance_menu", "help_menu", "get_signal"):
+        for key in ("main", "recheck", "signals_menu", "performance_menu", "help_menu", "get_signal"):
             self.assertFalse(self.gp.BTN[key].startswith(("✓", "✕", "◆", "◇")), key)
 
     def test_text_symbols_are_used_in_headings_and_highlights(self):
@@ -885,7 +885,7 @@ class EndToEnd(BotBase):
         labels = [button.text if hasattr(button, "text") else button.args[0]
                   for row in rows for button in row]
         self.assertEqual(labels, [gp.BTN["signals_menu"], gp.BTN["performance_menu"],
-                                  gp.BTN["account"], gp.BTN["help_menu"]])
+                                  gp.BTN["recheck"], gp.BTN["help_menu"]])
 
 
 class AdminCommands(BotBase):

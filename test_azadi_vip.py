@@ -945,7 +945,7 @@ class TextStandards(unittest.TestCase):
             self.assertLessEqual(len(v), 40, k)
 
     def test_buttons_have_no_automatic_glyph_prefix(self):
-        for key in ("main", "account", "signals_menu", "performance_menu", "help_menu", "get_signal"):
+        for key in ("main", "recheck", "signals_menu", "performance_menu", "help_menu", "get_signal"):
             self.assertFalse(self.gp.BTN[key].startswith(("✓", "✕", "◆", "◇")), key)
 
     def test_text_symbols_are_used_in_headings_and_highlights(self):
@@ -1232,6 +1232,17 @@ class EndToEnd(BotBase):
             self.click(7, data)
         self.assertNotIn(gp.t("err_generic"), self.bot.texts(7))
 
+    def test_home_is_user_panel_with_account_info_and_menu(self):
+        gp = self.gp
+        self.register_member(7)
+        self.click(OWNER, "adm:ap:7")
+        self.click(7, "m:main")
+        txt = "\n".join(self.bot.texts(7))
+        self.assertIn("پنل کاربری", txt)
+        self.assertIn("لات ثابت", txt)
+        self.assertIn("سهم کارمزد", txt)
+        self.assertNotIn("حساب من", txt)
+
     def test_main_menu_has_four_clear_sections_plus_referral(self):
         gp = self.gp
         markup = gp.main_menu_kb()
@@ -1243,7 +1254,7 @@ class EndToEnd(BotBase):
         labels = [button.text if hasattr(button, "text") else button.args[0]
                   for row in rows for button in row]
         self.assertEqual(labels, [gp.BTN["signals_menu"], gp.BTN["performance_menu"],
-                                  gp.BTN["account"], gp.BTN["help_menu"], gp.BTN["ref_menu"]])
+                                  gp.BTN["recheck"], gp.BTN["help_menu"], gp.BTN["ref_menu"]])
 
 
 class AdminCommands(BotBase):
