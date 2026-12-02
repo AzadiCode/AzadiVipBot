@@ -164,12 +164,33 @@ async def publish_to_channel(bot: Bot, sig: dict):
         log.error(f"انتشار در کانال: {e}")
         return False, str(e)
 
-async def channel_post(bot: Bot, key: str, **kw):
+async def channel_send(bot: Bot, text: str):
     if CHANNEL_ID:
         try:
-            await bot.send_message(CHANNEL_ID, t(key, **kw), parse_mode=ParseMode.HTML)
+            await bot.send_message(CHANNEL_ID, text, parse_mode=ParseMode.HTML)
         except TelegramError as e:
             log.warning(f"پست کانال: {e}")
+
+async def channel_post(bot: Bot, key: str, **kw):
+    await channel_send(bot, t(key, **kw))
+
+def channel_closed_text(sig: dict) -> str:
+    """متن پست کانال برای بسته‌شدن سیگنال (sig باید نتیجه و قیمت خروج را داشته باشد)."""
+    pip = D(cfg().get("pip_size") or "0.1")
+    ref_pips = signed_pips(sig["direction"], sig["entry"], sig["exit_price"], pip)
+    return t("channel_closed", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
+             outcome=outcome_label(sig), pips=fmt_pips(ref_pips, signed=True))
+
+def channel_event_text(kind: str, sig: dict, price=None) -> str:
+    """متن دقیق پست کانال برای هر رخداد (برای پیش‌نمایش و ارسال). kind: activate | risk_free | close | correct | cancel."""
+    if kind in ("close", "correct"):
+        px = norm_number(str(price))
+        return channel_closed_text({**sig, **classify_outcome(sig, px), "exit_price": float(px)})
+    if kind == "activate":
+        return t("channel_activated", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]])
+    if kind == "risk_free":
+        return t("channel_risk_free", sid=sig["sid"])
+    return t("channel_cancelled", sid=sig["sid"])
 
 async def notify_revision(bot: Bot, sig: dict, uids: list):
     await channel_post(bot, "channel_revised", sid=sig["sid"], version=sig["version"])
@@ -187,12 +208,11 @@ def _admin_note(note: str) -> Raw:
 def _fmt_r(x) -> str:
     return "—" if x is None else f"{float(x):+.1f}R"
 
-async def notify_results(bot: Bot, closed: dict):
+async def notify_results(bot: Bot, closed: dict, to_channel: bool = True):
     sig = closed["signal"]
     pip = D(cfg().get("pip_size") or "0.1")
-    ref_pips = signed_pips(sig["direction"], sig["entry"], sig["exit_price"], pip)
-    await channel_post(bot, "channel_closed", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
-                       outcome=outcome_label(sig), pips=fmt_pips(ref_pips, signed=True))
+    if to_channel:
+        await channel_send(bot, channel_closed_text(sig))
     note = _admin_note(sig.get("close_note") or "")
     for p in closed["participations"]:
         r = p["result"]
@@ -203,20 +223,25 @@ async def notify_results(bot: Bot, closed: dict):
                                          rr=_fmt_r(sig.get("exit_rr")), lot=fmt_lot(p["lot"]),
                                          net=fmt_pnl(r["net"]), note=note))
 
-async def notify_cancel(bot: Bot, sig: dict, uids: list):
-    await channel_post(bot, "channel_cancelled", sid=sig["sid"])
+async def notify_cancel(bot: Bot, sig: dict, uids: list, to_channel: bool = True):
+    if to_channel:
+        await channel_post(bot, "channel_cancelled", sid=sig["sid"])
     key = "signal_limit_cancelled_dm" if sig.get("outcome") == "limit_cancelled" else "signal_cancelled_dm"
     levels = levels_block(sig)
     for uid in uids:
         await safe_send(bot, uid, t(key, sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]], levels=levels,
                                     reason=sig.get("close_reason") or "—"))
 
-async def notify_activated(bot: Bot, sig: dict, uids: list, note: str = ""):
+async def notify_activated(bot: Bot, sig: dict, uids: list, note: str = "", to_channel: bool = False):
+    if to_channel:
+        await channel_send(bot, channel_event_text("activate", sig))
     for uid in uids:
         await safe_send(bot, uid, t("signal_activated_dm", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
                                     entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), note=_admin_note(note)))
 
-async def notify_risk_free(bot: Bot, sig: dict, uids: list, note: str = ""):
+async def notify_risk_free(bot: Bot, sig: dict, uids: list, note: str = "", to_channel: bool = False):
+    if to_channel:
+        await channel_send(bot, channel_event_text("risk_free", sig))
     for uid in uids:
         await safe_send(bot, uid, t("signal_riskfree_dm", sid=sig["sid"], entry=fmt_price(sig["entry"]),
                                     note=_admin_note(note)))

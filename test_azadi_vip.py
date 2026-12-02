@@ -1491,6 +1491,8 @@ class AdminPanel(BotBase):
         self.say(OWNER, "abc")                                    # قیمت نامعتبر: خطا و ماندن در همان مرحله
         self.assertTrue(gp.get_user(OWNER)["awaiting"])
         self.say(OWNER, "2654")
+        self.assertEqual(gp.get_signal(sid)["status"], "published")   # تا تأیید نهایی چیزی عوض نشده
+        self.click(OWNER, "adm:sco")
         self.assertFalse(gp.get_user(OWNER).get("awaiting"))
         self.assertEqual(gp.get_signal(sid)["status"], "closed")
         self.assertTrue(any("+$40.00" in m for m in self.bot.texts(7)))   # نتیجه برای عضو هم رفت
@@ -1534,6 +1536,7 @@ class AdminPanel(BotBase):
         self.assertEqual(gp.get_signal(sid)["status"], "published")
         self.click(OWNER, f"adm:sgx:{sid}")
         self.say(OWNER, "اشتباه بود")
+        self.click(OWNER, "adm:sco")
         self.assertEqual(gp.get_signal(sid)["status"], "cancelled")
 
     def _open_signal_without_images(self):
@@ -1549,13 +1552,13 @@ class AdminPanel(BotBase):
     def test_activate_riskfree_close_and_cancel_messages_reach_participants(self):
         gp = self.gp
         sid = self._open_signal_without_images()
-        self.click(OWNER, f"adm:sga:{sid}"); self.say(OWNER, "0")
+        self.click(OWNER, f"adm:sga:{sid}"); self.say(OWNER, "0"); self.click(OWNER, "adm:sco")
         self.assertTrue(any("فعال شد" in m and sid in m for m in self.bot.texts(7)))
-        self.click(OWNER, f"adm:sgf:{sid}"); self.say(OWNER, "حد ضرر رو ببر روی ورود")
+        self.click(OWNER, f"adm:sgf:{sid}"); self.say(OWNER, "حد ضرر رو ببر روی ورود"); self.click(OWNER, "adm:sco")
         rf = [m for m in self.bot.texts(7) if "ریسک‌فری سیگنال" in m][-1]
         self.assertIn("2650.00", rf)
         self.assertIn("حد ضرر رو ببر روی ورود", rf)
-        self.click(OWNER, f"adm:sgc:{sid}"); self.say(OWNER, "2650 بستیم روی ورود")
+        self.click(OWNER, f"adm:sgc:{sid}"); self.say(OWNER, "2650 بستیم روی ورود"); self.click(OWNER, "adm:sco")
         res = [m for m in self.bot.texts(7) if f"نتیجه سیگنال {sid}" in m][-1]
         self.assertIn("خروج ریسک‌فری", res)
         self.assertIn("بستیم روی ورود", res)
@@ -1565,12 +1568,61 @@ class AdminPanel(BotBase):
     def test_limit_cancel_message_has_levels_reason_and_no_fee_note(self):
         gp = self.gp
         sid = self._open_signal_without_images()
-        self.click(OWNER, f"adm:sgx:{sid}"); self.say(OWNER, "قیمت به ورود نرسید")
+        self.click(OWNER, f"adm:sgx:{sid}"); self.say(OWNER, "قیمت به ورود نرسید"); self.click(OWNER, "adm:sco")
         m = [x for x in self.bot.texts(7) if "قبل از فعال شدن لغو شد" in x][-1]
         self.assertIn("2640.00", m)                                            # مشخصات سیگنال
         self.assertIn("قیمت به ورود نرسید", m)                                 # دلیل
         self.assertIn("کارمزدی", m)
         self.assertEqual(gp.get_signal(sid)["outcome"], "limit_cancelled")
+
+    def test_channel_toggle_preview_and_send_for_each_event(self):
+        gp = self.gp
+        sid = self._open_signal_without_images()
+        ch = lambda: self.bot.texts("-100123")
+
+        # فعال شد: پیش‌فرض خاموش؛ پیش‌نمایش نشان می‌دهد ارسال نمی‌شود
+        self.click(OWNER, f"adm:sga:{sid}"); self.say(OWNER, "0")
+        self.assertIn("ارسال نمی‌شه", self.bot.texts(OWNER)[-1])
+        self.assertFalse(gp.get_signal(sid).get("activated_at"))
+        n = len(ch())
+        self.click(OWNER, "adm:sct")                                     # روشن کردن: متن پست کانال در پیش‌نمایش
+        self.assertIn(f"سیگنال {sid} فعال شد", self.bot.texts(OWNER)[-1])
+        self.assertEqual(len(ch()), n)                                   # پیش‌نمایش چیزی به کانال نمی‌فرستد
+        self.click(OWNER, "adm:sco")
+        self.assertTrue(any(f"سیگنال {sid} فعال شد" in m for m in ch()[n:]))
+        self.assertTrue(any("فعال شد" in m for m in self.bot.texts(7)))
+
+        # ریسک‌فری با پست کانال خاموش: فقط اعضا پیام می‌گیرند
+        n = len(ch())
+        self.click(OWNER, f"adm:sgf:{sid}"); self.say(OWNER, "0"); self.click(OWNER, "adm:sco")
+        self.assertEqual(len(ch()), n)
+        self.assertTrue(any("ریسک‌فری سیگنال" in m for m in self.bot.texts(7)))
+
+        # بستن: پیش‌فرض روشن؛ خاموش‌کردن یعنی کانال چیزی نمی‌گیرد ولی نتیجه‌ی اعضا ثبت می‌شود
+        self.click(OWNER, f"adm:sgc:{sid}"); self.say(OWNER, "2660")
+        self.assertIn("هدف", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, "adm:sct")
+        self.assertIn("ارسال نمی‌شه", self.bot.texts(OWNER)[-1])
+        self.click(OWNER, "adm:sco")
+        self.assertEqual(len(ch()), n)
+        self.assertEqual(gp.get_signal(sid)["status"], "closed")
+        self.assertTrue(any(f"نتیجه سیگنال {sid}" in m for m in self.bot.texts(7)))
+
+    def test_cancel_posts_to_channel_by_default_and_confirm_cancel_changes_nothing(self):
+        gp = self.gp
+        sid = self._open_signal_without_images()
+        n = len(self.bot.texts("-100123"))
+        self.click(OWNER, f"adm:sgx:{sid}"); self.say(OWNER, "اشتباه")
+        self.say(OWNER, "متن آزاد")                                       # در مرحله‌ی تأیید نادیده گرفته می‌شود
+        self.assertEqual(gp.get_user(OWNER)["awaiting"]["type"], "a_sig_confirm")
+        self.click(OWNER, "adm:cancel")                                   # انصراف: هیچ تغییری
+        self.assertEqual(gp.get_signal(sid)["status"], "published")
+        self.assertEqual(len(self.bot.texts("-100123")), n)
+        self.click(OWNER, "adm:sco")                                      # مرحله دیگر فعال نیست
+        self.assertEqual(gp.get_signal(sid)["status"], "published")
+        self.click(OWNER, f"adm:sgx:{sid}"); self.say(OWNER, "اشتباه"); self.click(OWNER, "adm:sco")
+        self.assertEqual(gp.get_signal(sid)["status"], "cancelled")
+        self.assertTrue(any("لغو شد" in m for m in self.bot.texts("-100123")[n:]))
 
     def test_member_actions_by_buttons_and_find(self):
         gp = self.gp

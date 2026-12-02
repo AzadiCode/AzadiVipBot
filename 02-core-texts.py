@@ -143,6 +143,9 @@ BTN = {
     "a_correct_sig": "اصلاح نتیجه",
     "a_cancel_sig": "لغو سیگنال",
     "a_cancel_limit": "لغو (فعال نشده)",
+    "a_chan_on": "پست کانال: بله",
+    "a_chan_off": "پست کانال: خیر",
+    "a_confirm_run": "تأیید و اجرا",
     "a_activate": "فعال شد",
     "a_riskfree": "اعلام ریسک‌فری",
     "a_parts": "مشارکت‌کنندگان",
@@ -180,7 +183,7 @@ BTN_STYLE = {
     "pay_claim": "success", "a_approve": "success", "a_publish": "success", "a_paid": "success", "a_yes": "success",
     "a_settle_yes": "success",
     "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger",
-    "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger", "a_cancel_limit": "danger", "a_activate": "success", "a_riskfree": "primary",
+    "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger", "a_cancel_limit": "danger", "a_activate": "success", "a_riskfree": "primary", "a_confirm_run": "success",
     "rules": "primary", "view_receipt": "primary", "signals_menu": "primary", "performance_menu": "primary",
     "help_menu": "primary", "archive": "primary", "report": "primary", "invoice": "primary",
     "send_video": "primary", "recheck": "primary", "active_signals": "primary",
@@ -313,7 +316,7 @@ TEXTS = {
         "حجم معاملاتی (لات) رو انتخاب کن. این مقدار، مبنای حجم معاملات تو در تمام سیگنال‌های مجموعه خواهد بود.\n"
         "\n"
         "◆ موجودی ثبت‌شده: {balance}\n"
-        "◆ لات مجاز: {lot_lo} تا {lot_hi}\n"
+        "◆ لات مجاز : {lot_lo} تا {lot_hi}\n"
         "◆ مثال: {lot_lo}\n"
         "\n"
         "• توجه: لات انتخاب‌شده پس از تأیید عضویت ثابت خواهد بود. هرگونه تغییر در اون، نیازمند ثبت درخواست و تأیید مدیریت مجموعه است."
@@ -491,6 +494,18 @@ TEXTS = {
         "حرکت مرجع: {pips} پیپ\n"
         "\n"
         "نتیجه‌ی هر عضو داخل ربات ارسال می‌شه."
+    ),
+    "channel_activated": (
+        "<b>◆ سیگنال {sid} فعال شد</b>\n"
+        "\n"
+        "{direction}  |  قیمت به نقطه‌ی ورود رسید.\n"
+        "جزئیات برای اعضای مشارکت‌کننده در ربات ارسال شده."
+    ),
+    "channel_risk_free": (
+        "<b>◆ سیگنال {sid} ریسک‌فری شد</b>\n"
+        "\n"
+        "حد ضرر روی نقطه‌ی ورود آمد.\n"
+        "جزئیات برای اعضای مشارکت‌کننده در ربات ارسال شده."
     ),
     "channel_cancelled": (
         "<b>! سیگنال لغو شد</b>\n"
@@ -1079,6 +1094,16 @@ TEXTS = {
     "a_ask_close_price": "قیمت خروج سیگنال {sid} رو بفرست (مثلاً 2654.5).\nاگه خواستی توضیحی هم برای مشارکت‌کنندگان بیاد، بعد از قیمت بنویس (مثلاً 2654.5 حد سود دستی).\nنوع نتیجه، پیپ و ریوارد خودکار از روی قیمت درمیاد و نتیجه برای همه‌ی مشارکت‌کنندگان ارسال می‌شه.\nبرای انصراف، /cancel رو بفرست.",
     "a_ask_correct_price": "قیمت خروج جدید برای اصلاح نتیجه‌ی {sid} رو بفرست.\nنتیجه‌ی مشارکت‌ها دوباره محاسبه می‌شه.\nبرای انصراف، /cancel رو بفرست.",
     "a_ask_cancel_reason": "دلیل لغو سیگنال {sid} رو بنویس. این دلیل همراه مشخصات سیگنال برای مشارکت‌کنندگان ارسال می‌شه. مشارکت‌ها از محاسبات روز حذف می‌شن و کارمزدی نمی‌گیری.\nبرای انصراف، /cancel رو بفرست.",
+    "a_sig_confirm": "<b>✦ تأیید: {action}  |  {sid}</b>\n\n{detail}\n\n{channel}\n\nبا «تأیید و اجرا» انجام می‌شه. برای انصراف دکمه‌ی انصراف رو بزن.",
+    "a_cd_event": "اطلاعیه برای {count} مشارکت‌کننده ارسال می‌شه.{note}",
+    "a_cd_close": "قیمت خروج: <code>{price}</code>\nنتیجه: {outcome}  |  {pips} پیپ  |  {rr}\nنتیجه برای {count} مشارکت‌کننده ثبت و ارسال می‌شه.{note}",
+    "a_cd_cancel": "دلیل: {reason}\n{count} مشارکت از محاسبات روز حذف می‌شه و اعضا پیام لغو می‌گیرن.",
+    "a_confirm_channel_on": "<b>پست کانال (ارسال می‌شه):</b>\n<blockquote>{text}</blockquote>",
+    "a_confirm_channel_off": "<b>پست کانال:</b> ارسال نمی‌شه. فقط اعضای مشارکت‌کننده پیام می‌گیرن.",
+    "a_chan_sent": "پست کانال ارسال شد.",
+    "a_chan_skipped": "پست کانال ارسال نشد.",
+    "a_confirm_expired": "این مرحله دیگه فعال نیست. از صفحه‌ی سیگنال دوباره شروع کن.",
+    "a_confirm_use_buttons": "برای ادامه از دکمه‌های پیام بالا استفاده کن (تأیید و اجرا، پست کانال، انصراف).",
     "a_ask_event_note": "اگه می‌خوای توضیحی به پیام مشارکت‌کنندگان اضافه بشه بنویس، وگرنه 0 بفرست.\nبرای انصراف، /cancel رو بفرست.",
     "a_signal_activated_ok": "✓ سیگنال {sid} فعال علامت خورد. اطلاعیه برای {count} مشارکت‌کننده ارسال شد.",
     "a_signal_riskfree_ok": "✓ ریسک‌فری سیگنال {sid} روی نقطه‌ی ورود ثبت شد. اطلاعیه برای {count} مشارکت‌کننده ارسال شد.",

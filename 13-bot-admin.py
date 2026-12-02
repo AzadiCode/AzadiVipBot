@@ -553,6 +553,15 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_cancel_sig", "sid": p[1]})
         return await safe_send(bot, uid, t("a_ask_cancel_reason", sid=p[1]), _cancel_kb())
+    if act in ("sct", "sco"):                                         # تأیید نهایی: روشن/خاموش پست کانال، اجرا
+        aw = (get_user(uid) or {}).get("awaiting") or {}
+        if aw.get("type") != "a_sig_confirm":
+            return await show(update, t("a_confirm_expired"), _back())
+        if act == "sct":
+            aw = {**aw, "to_channel": not aw.get("to_channel")}
+            set_awaiting(uid, aw)
+            return await show(update, *_confirm_card(aw))
+        return await _run_confirmed(update, bot, uid, aw)
     if act == "pub":
         sig = publish_signal(p[1], uid)
         ok, detail = await publish_to_channel(bot, sig)
@@ -616,6 +625,8 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 # ══════════════════════════════════════════════════════════════════════
 async def handle_admin_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, aw: dict, text: str):
     uid, bot, typ = u["uid"], ctx.bot, aw["type"]
+    if typ == "a_sig_confirm":                    # منتظر دکمه‌ی تأیید؛ متن آزاد نادیده گرفته می‌شود
+        return await safe_send(bot, uid, t("a_confirm_use_buttons"))
     try:
         await _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text)
     except GoldError as e:                       # ورودی نامعتبر: پیام خطا و ماندن در همان مرحله تا اصلاح یا انصراف
@@ -688,6 +699,84 @@ async def on_newsignal_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await safe_send(ctx.bot, uid, t("err_generic"))
     await send_draft_card(ctx.bot, uid, sig)
 
+# ── تأیید نهایی عملیات سیگنال: پیش‌نمایش پست کانال + دکمه‌ی روشن/خاموش ──
+_CONFIRM_ACTION_FA = {"activate": "فعال شد", "risk_free": "اعلام ریسک‌فری", "close": "بستن با قیمت خروج",
+                      "correct": "اصلاح نتیجه", "cancel": "لغو سیگنال"}
+_CHANNEL_DEFAULT = {"activate": False, "risk_free": False, "close": True, "correct": True, "cancel": True}
+
+def _precheck_sig_action(kind: str, sid: str, price=None):
+    """همان بررسی‌های اولیه‌ی عملیات، بدون تغییر در سیگنال؛ خطا ⇒ GoldError در همان مرحله."""
+    sig = need_signal(sid)
+    if kind in ("close", "correct"):
+        px = norm_number(str(price))
+        if px is None or px <= 0:
+            raise GoldError("err_setting_value", detail="قیمت خروج معتبر نیست")
+        if sig["status"] != ("closed" if kind == "correct" else "published"):
+            raise GoldError("err_bad_state", detail="این سیگنال برای این کار آماده نیست")
+    elif kind == "cancel":
+        if sig["status"] not in ("published", "closed"):
+            raise GoldError("err_bad_state", detail="این سیگنال قابل لغو نیست")
+    elif sig["status"] != "published":
+        raise GoldError("err_bad_state", detail="فقط سیگنال منتشرشده قابل این کار است")
+    elif kind == "activate" and sig.get("activated_at"):
+        raise GoldError("err_bad_state", detail="این سیگنال قبلاً فعال علامت خورده است")
+    elif kind == "risk_free" and sig.get("risk_free_at"):
+        raise GoldError("err_bad_state", detail="ریسک‌فری قبلاً اعلام شده است")
+    if kind in ("close", "correct", "cancel") and sig.get("day") and _book_closed(sig["day"]):
+        raise GoldError("err_day_closed")
+    return sig
+
+def _confirm_card(aw: dict):
+    sig = need_signal(aw["sid"])
+    kind, note = aw["kind"], aw.get("note") or ""
+    count = storage.participations.count({"signal_id": sig["sid"], "status": "active"})
+    if kind in ("close", "correct"):
+        info = classify_outcome(sig, norm_number(str(aw["price"])))
+        detail = t("a_cd_close", price=fmt_price(norm_number(str(aw["price"]))),
+                   outcome=OUTCOME_FA.get(info["outcome"], info["outcome"]) + (f" {info['hit_tp']}" if info["hit_tp"] else ""),
+                   pips=fmt_pips(info["exit_pips"], signed=True), rr=_fmt_r(info["exit_rr"]), count=count, note=_admin_note(note))
+    elif kind == "cancel":
+        detail = t("a_cd_cancel", reason=aw.get("reason") or "—", count=count)
+    else:
+        detail = t("a_cd_event", count=count, note=_admin_note(note))
+    on = bool(aw.get("to_channel"))
+    channel = t("a_confirm_channel_on", text=Raw(channel_event_text(kind, sig, aw.get("price")))) if on else t("a_confirm_channel_off")
+    text = t("a_sig_confirm", action=_CONFIRM_ACTION_FA[kind], sid=sig["sid"], detail=Raw(detail), channel=Raw(channel))
+    return text, kb([(BTN["a_chan_on"] if on else BTN["a_chan_off"], "adm:sct")],
+                    [(BTN["a_confirm_run"], "adm:sco"), (BTN["a_cancel"], "adm:cancel")])
+
+async def _ask_confirm(bot: Bot, uid: int, kind: str, sid: str, price=None, note: str = "", reason: str = ""):
+    _precheck_sig_action(kind, sid, price)
+    aw = {"type": "a_sig_confirm", "sid": sid, "kind": kind, "price": str(price) if price is not None else None,
+          "note": note, "reason": reason, "to_channel": _CHANNEL_DEFAULT[kind]}
+    set_awaiting(uid, aw)
+    await safe_send(bot, uid, *_confirm_card(aw))
+
+async def _run_confirmed(update: Update, bot: Bot, uid: int, aw: dict):
+    set_awaiting(uid, None)
+    sid, kind, note, ch = aw["sid"], aw["kind"], aw.get("note") or "", bool(aw.get("to_channel"))
+    back = kb(_nav(f"adm:sg:{sid}"))
+    if kind == "activate":
+        sig, uids = mark_activated(sid, uid, note)
+        await notify_activated(bot, sig, uids, note, to_channel=ch)
+        done = t("a_signal_activated_ok", sid=sid, count=len(uids))
+    elif kind == "risk_free":
+        sig, uids = set_risk_free(sid, uid, note)
+        await notify_risk_free(bot, sig, uids, note, to_channel=ch)
+        done = t("a_signal_riskfree_ok", sid=sid, count=len(uids))
+    elif kind in ("close", "correct"):
+        res = close_signal(sid, aw["price"], "اصلاح نتیجه" if kind == "correct" else "manual", uid,
+                           correction=(kind == "correct"), note=note)
+        await notify_results(bot, res, to_channel=ch)
+        done = t("a_signal_closed", sid=sid, count=len(res["participations"]))
+    else:
+        sig, uids = cancel_signal(sid, uid, aw.get("reason") or "")
+        await notify_cancel(bot, sig, uids, to_channel=ch)
+        done = t("a_signal_cancelled", sid=sid, count=len(uids))
+        back = kb(_nav("adm:sigs"))
+    await show(update, done + "\n" + t("a_chan_sent" if ch else "a_chan_skipped"), back)
+
+
 async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
     set_awaiting(uid, None)
     if typ == "a_reject":
@@ -725,26 +814,13 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         note = "" if text.strip() == "0" else text.strip()
         if len(note) > 400:
             raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
-        if aw["kind"] == "activate":
-            sig, uids = mark_activated(aw["sid"], uid, note)
-            await notify_activated(bot, sig, uids, note)
-            okkey = "a_signal_activated_ok"
-        else:
-            sig, uids = set_risk_free(aw["sid"], uid, note)
-            await notify_risk_free(bot, sig, uids, note)
-            okkey = "a_signal_riskfree_ok"
-        return await safe_send(bot, uid, t(okkey, sid=sig["sid"], count=len(uids)), kb(_nav(f"adm:sg:{sig['sid']}")))
+        return await _ask_confirm(bot, uid, aw["kind"], aw["sid"], note=note)
     if typ == "a_close":
         price, _, note = text.strip().partition(" ")
-        res = close_signal(aw["sid"], price, "اصلاح نتیجه" if aw.get("correction") else "manual", uid,
-                           correction=bool(aw.get("correction")), note=note.strip()[:400])
-        await notify_results(bot, res)
-        return await safe_send(bot, uid, t("a_signal_closed", sid=aw["sid"], count=len(res["participations"])),
-                               kb(_nav(f"adm:sg:{aw['sid']}")))
+        return await _ask_confirm(bot, uid, "correct" if aw.get("correction") else "close", aw["sid"],
+                                  price=price, note=note.strip()[:400])
     if typ == "a_cancel_sig":
-        sig, uids = cancel_signal(aw["sid"], uid, text)
-        await notify_cancel(bot, sig, uids)
-        return await safe_send(bot, uid, t("a_signal_cancelled", sid=sig["sid"], count=len(uids)), kb(_nav("adm:sigs")))
+        return await _ask_confirm(bot, uid, "cancel", aw["sid"], reason=text.strip())
     if typ == "a_closeday":
         closed = close_open_signals(aw["day"], text, uid)
         if not closed:
