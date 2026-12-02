@@ -1608,6 +1608,45 @@ class AdminPanel(BotBase):
         self.assertEqual(gp.get_signal(sid)["status"], "closed")
         self.assertTrue(any(f"نتیجه سیگنال {sid}" in m for m in self.bot.texts(7)))
 
+    def _photo_msg(self, uid, file_id="IMG1"):
+        msg = NS(text=None, caption=None, video=None, video_note=None, document=None,
+                 photo=[NS(file_id="small"), NS(file_id=file_id)])
+        return NS(effective_user=NS(id=uid, username=f"u{uid}", full_name=f"عضو {uid}"),
+                  effective_chat=NS(id=uid, type="private"), message=msg, callback_query=None)
+
+    def test_channel_post_includes_reason_note_and_optional_photos(self):
+        gp = self.gp
+        sid = self._open_signal_without_images()
+        ch = lambda: self.bot.texts("-100123")
+        # دلیل لغو در پست کانال هم می‌آید و در پیش‌نمایش دیده می‌شود
+        self.click(OWNER, f"adm:sgx:{sid}"); self.say(OWNER, "خبر مهم اقتصادی")
+        self.assertIn("خبر مهم اقتصادی", self.bot.texts(OWNER)[-1])
+        n = len(ch())
+        # افزودن عکس برای کانال و اعضا؛ تا ارسال عکس، متن آزاد پذیرفته نمی‌شود
+        self.click(OWNER, "adm:scp:ch")
+        self.assertEqual(gp.get_user(OWNER)["awaiting"]["await_photo"], "ch")
+        self.say(OWNER, "متن")
+        run(gp.on_other_media(self._photo_msg(OWNER, "CH_IMG"), self.ctx()))
+        self.assertEqual(gp.get_user(OWNER)["awaiting"]["photo_ch"], "CH_IMG")
+        self.click(OWNER, "adm:scp:mem")
+        run(gp.on_other_media(self._photo_msg(OWNER, "MEM_IMG"), self.ctx()))
+        self.click(OWNER, "adm:scp:mem")                                   # بار دوم = حذف
+        self.assertIsNone(gp.get_user(OWNER)["awaiting"]["photo_mem"])
+        self.click(OWNER, "adm:scp:mem")
+        run(gp.on_other_media(self._photo_msg(OWNER, "MEM_IMG"), self.ctx()))
+        self.assertEqual(len(ch()), n)                                     # تا تأیید چیزی نرفته
+        self.click(OWNER, "adm:sco")
+        self.assertIn(("-100123", "CH_IMG"), self.bot.photos)
+        self.assertNotIn(("-100123", "MEM_IMG"), self.bot.photos)
+        self.assertTrue(any("خبر مهم اقتصادی" in x[2] for x in self.bot.sent if x[0] == "photo" and x[1] == "-100123"))
+        self.assertIn((7, "MEM_IMG"), self.bot.photos)                    # مشارکت‌کننده هم عکس را گرفت
+
+    def test_activate_note_goes_to_channel_when_enabled(self):
+        sid = self._open_signal_without_images()
+        self.click(OWNER, f"adm:sga:{sid}"); self.say(OWNER, "قیمت رسید")
+        self.click(OWNER, "adm:sct"); self.click(OWNER, "adm:sco")
+        self.assertTrue(any("قیمت رسید" in m for m in self.bot.texts("-100123")[-1:]))
+
     def test_cancel_posts_to_channel_by_default_and_confirm_cancel_changes_nothing(self):
         gp = self.gp
         sid = self._open_signal_without_images()

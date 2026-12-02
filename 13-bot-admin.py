@@ -562,6 +562,21 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
             set_awaiting(uid, aw)
             return await show(update, *_confirm_card(aw))
         return await _run_confirmed(update, bot, uid, aw)
+    if act in ("scp", "scb"):                                         # عکس اختیاری برای کانال یا اعضا؛ scb = برگشت
+        aw = (get_user(uid) or {}).get("awaiting") or {}
+        if aw.get("type") != "a_sig_confirm":
+            return await show(update, t("a_confirm_expired"), _back())
+        if act == "scb":
+            aw = {**aw, "await_photo": None}
+        else:
+            key = "photo_ch" if p[1] == "ch" else "photo_mem"
+            if aw.get(key):                                           # عکس هست ⇒ حذفش می‌کند
+                aw = {**aw, key: None, "await_photo": None}
+            else:                                                     # عکس نیست ⇒ منتظر ارسال عکس
+                set_awaiting(uid, {**aw, "await_photo": p[1]})
+                return await show(update, t("a_photo_prompt"), kb([(BTN["a_photo_back"], "adm:scb")]))
+        set_awaiting(uid, aw)
+        return await show(update, *_confirm_card(aw))
     if act == "pub":
         sig = publish_signal(p[1], uid)
         ok, detail = await publish_to_channel(bot, sig)
@@ -625,8 +640,8 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 # ══════════════════════════════════════════════════════════════════════
 async def handle_admin_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, aw: dict, text: str):
     uid, bot, typ = u["uid"], ctx.bot, aw["type"]
-    if typ == "a_sig_confirm":                    # منتظر دکمه‌ی تأیید؛ متن آزاد نادیده گرفته می‌شود
-        return await safe_send(bot, uid, t("a_confirm_use_buttons"))
+    if typ == "a_sig_confirm":                    # منتظر دکمه‌ی تأیید (یا عکس)؛ متن آزاد نادیده گرفته می‌شود
+        return await safe_send(bot, uid, t("err_photo_expected" if aw.get("await_photo") else "a_confirm_use_buttons"))
     try:
         await _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text)
     except GoldError as e:                       # ورودی نامعتبر: پیام خطا و ماندن در همان مرحله تا اصلاح یا انصراف
@@ -740,10 +755,29 @@ def _confirm_card(aw: dict):
     else:
         detail = t("a_cd_event", count=count, note=_admin_note(note))
     on = bool(aw.get("to_channel"))
-    channel = t("a_confirm_channel_on", text=Raw(channel_event_text(kind, sig, aw.get("price")))) if on else t("a_confirm_channel_off")
+    ph_ch, ph_mem = aw.get("photo_ch"), aw.get("photo_mem")
+    if (on and ph_ch) or ph_mem:
+        detail += t("a_cd_photos", ch="دارد" if (on and ph_ch) else "ندارد", mem="دارد" if ph_mem else "ندارد")
+    channel = (t("a_confirm_channel_on", text=Raw(channel_event_text(kind, sig, aw.get("price"), note, aw.get("reason") or "")))
+               if on else t("a_confirm_channel_off"))
     text = t("a_sig_confirm", action=_CONFIRM_ACTION_FA[kind], sid=sig["sid"], detail=Raw(detail), channel=Raw(channel))
-    return text, kb([(BTN["a_chan_on"] if on else BTN["a_chan_off"], "adm:sct")],
-                    [(BTN["a_confirm_run"], "adm:sco"), (BTN["a_cancel"], "adm:cancel")])
+    rows = [[(BTN["a_chan_on"] if on else BTN["a_chan_off"], "adm:sct")]]
+    if on:
+        rows.append([(BTN["a_photo_ch_del"] if ph_ch else BTN["a_photo_ch_add"], "adm:scp:ch")])
+    rows.append([(BTN["a_photo_mem_del"] if ph_mem else BTN["a_photo_mem_add"], "adm:scp:mem")])
+    rows.append([(BTN["a_confirm_run"], "adm:sco"), (BTN["a_cancel"], "adm:cancel")])
+    return text, kb(*rows)
+
+async def handle_confirm_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, aw: dict):
+    """عکسی که مدیر در مرحله‌ی تأیید می‌فرستد؛ برای کانال یا اعضا (بسته به دکمه‌ای که زده)."""
+    uid, m = u["uid"], update.message
+    if not getattr(m, "photo", None):
+        return await safe_send(ctx.bot, uid, t("err_photo_expected"))
+    fid = m.photo[-1].file_id
+    aw = {**aw, "photo_ch" if aw.get("await_photo") == "ch" else "photo_mem": fid, "await_photo": None}
+    set_awaiting(uid, aw)
+    text, markup = _confirm_card(aw)
+    await send_card(ctx.bot, uid, text, markup, fid)
 
 async def _ask_confirm(bot: Bot, uid: int, kind: str, sid: str, price=None, note: str = "", reason: str = ""):
     _precheck_sig_action(kind, sid, price)
@@ -755,23 +789,24 @@ async def _ask_confirm(bot: Bot, uid: int, kind: str, sid: str, price=None, note
 async def _run_confirmed(update: Update, bot: Bot, uid: int, aw: dict):
     set_awaiting(uid, None)
     sid, kind, note, ch = aw["sid"], aw["kind"], aw.get("note") or "", bool(aw.get("to_channel"))
+    ph = dict(channel_photo=aw.get("photo_ch") if ch else None, member_photo=aw.get("photo_mem"))
     back = kb(_nav(f"adm:sg:{sid}"))
     if kind == "activate":
         sig, uids = mark_activated(sid, uid, note)
-        await notify_activated(bot, sig, uids, note, to_channel=ch)
+        await notify_activated(bot, sig, uids, note, to_channel=ch, **ph)
         done = t("a_signal_activated_ok", sid=sid, count=len(uids))
     elif kind == "risk_free":
         sig, uids = set_risk_free(sid, uid, note)
-        await notify_risk_free(bot, sig, uids, note, to_channel=ch)
+        await notify_risk_free(bot, sig, uids, note, to_channel=ch, **ph)
         done = t("a_signal_riskfree_ok", sid=sid, count=len(uids))
     elif kind in ("close", "correct"):
         res = close_signal(sid, aw["price"], "اصلاح نتیجه" if kind == "correct" else "manual", uid,
                            correction=(kind == "correct"), note=note)
-        await notify_results(bot, res, to_channel=ch)
+        await notify_results(bot, res, to_channel=ch, **ph)
         done = t("a_signal_closed", sid=sid, count=len(res["participations"]))
     else:
         sig, uids = cancel_signal(sid, uid, aw.get("reason") or "")
-        await notify_cancel(bot, sig, uids, to_channel=ch)
+        await notify_cancel(bot, sig, uids, to_channel=ch, **ph)
         done = t("a_signal_cancelled", sid=sid, count=len(uids))
         back = kb(_nav("adm:sigs"))
     await show(update, done + "\n" + t("a_chan_sent" if ch else "a_chan_skipped"), back)
