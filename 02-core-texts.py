@@ -913,6 +913,8 @@ TEXTS = {
         "<code>/set card_notice_note متن</code> — پیام وسط (حداکثر 170)\n"
         "<code>/set card_notice_cta متن</code> — دکمه‌ی طلایی (حداکثر 34)\n"
         "<code>/set card_notice_warn متن</code> — هشدار قرمز پایین (حداکثر 190)\n"
+        "<code>/set card_notice_foot متن</code> — متن کوچک گوشه‌ی پایین (حداکثر 40)\n"
+        "<code>/set card_notice_cap متن</code> — برچسب کوچک کنار لوگو (حداکثر 24)\n"
         "با مقدار <code>-</code> هر کدوم به متن پیش‌فرض برمی‌گرده.\n\n"
         "<b>◆ متن پست کانال</b>\n"
         "<code>/set channel_notice_text سیگنال {{sid}} ثبت شد؛ تا {{valid_until}} از ربات بگیرید</code>\n"

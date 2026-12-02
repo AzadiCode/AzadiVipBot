@@ -112,6 +112,9 @@ SETTINGS_SCHEMA = {
     "card_notice_note":  ("str",    "",    "پیام وسط کارت اطلاعیه (حداکثر 170 نویسه)؛ «-» = پیش‌فرض"),
     "card_notice_cta":   ("str",    "",    "متن دکمه‌ی طلایی کارت اطلاعیه (حداکثر 34 نویسه، مثلاً: دریافت سیگنال از ربات)؛ «-» = پیش‌فرض"),
     "card_notice_warn":  ("str",    "",    "هشدار قرمز پایین کارت اطلاعیه (حداکثر 190 نویسه)؛ «-» = پیش‌فرض"),
+    "card_notice_rr":    ("bool",   False, "نمایش ریسک، ریوارد (به پیپ) و ریسک به ریوارد روی کارت اطلاعیه؛ جهت و قیمت‌ها همچنان مخفی می‌مانند. مثال: /set card_notice_rr true"),
+    "card_notice_foot":  ("str",    "",    "متن کوچک گوشه‌ی پایین کارت اطلاعیه، زیر نام برند (حداکثر 40 نویسه)؛ «-» = پیش‌فرض. مثال: /set card_notice_foot اطلاعیه · ریسک دارد"),
+    "card_notice_cap":   ("str",    "",    "برچسب کوچک کنار لوگوی کارت اطلاعیه (حداکثر 24 نویسه)؛ «-» = پیش‌فرض"),
     # تسویه
     "due_hours":         ("int",    48,    "مهلت پرداخت صورت‌حساب (ساعت)"),
     "block_on_overdue":  ("bool",   True,  "محدودکردن مشارکت جدید در صورت سررسیدگذشته"),
@@ -155,7 +158,7 @@ SETTINGS_GROUPS = [
      ["channel_post_mode", "channel_show_levels", "channel_notice_text"]),
     ("card", "کارت گرافیکی", "ظاهر و زبان و متن کارت سیگنال. راهنما: /cardhelp",
      ["auto_card", "card_lang", "card_logo", "card_watermark", "card_frame", "card_footer",
-      "card_notice_title", "card_notice_note", "card_notice_cta", "card_notice_warn"]),
+      "card_notice_title", "card_notice_note", "card_notice_cta", "card_notice_warn", "card_notice_foot", "card_notice_cap", "card_notice_rr"]),
     ("settle", "تسویه و پرداخت", "مهلت صورت‌حساب و روش پرداخت",
      ["due_hours", "block_on_overdue", "pay_info"]),
     ("check", "اعتبارسنجی و استثنا", "بررسی موجودی، اسکرین رکورد و رسیدگی به ادعاها",

@@ -71,7 +71,8 @@ def _card_notice_texts(data: dict, lang: str) -> dict:
     base = dict(_CARD_NOTICE[lang])
     cu = data.get("custom") or {}
     for key, short in (("card_notice_title", "title"), ("card_notice_note", "note"),
-                       ("card_notice_cta", "cta"), ("card_notice_warn", "warn")):
+                       ("card_notice_cta", "cta"), ("card_notice_warn", "warn"),
+                       ("card_notice_foot", "foot"), ("card_notice_cap", "cap")):
         if cu.get(key):
             base[short] = cu[key]
     return base
@@ -188,13 +189,15 @@ def card_data(snap: dict, with_prices: bool, notice: bool = False) -> dict:
         "with_prices": bool(with_prices) and not notice, "notice": bool(notice), "levels": levels,
         "pub_time": fmt_time(snap.get("published_at") or now_iso()),
         "custom": {k_: str(c.get(k_) or "").strip() for k_ in ("card_notice_title", "card_notice_note",
-                                                              "card_notice_cta", "card_notice_warn")},
+                                                              "card_notice_cta", "card_notice_warn",
+                                                              "card_notice_foot", "card_notice_cap")},
         "risk_pips": fmt_pips(m["risk"]), "reward_pips": fmt_pips(last["pips"]), "rr": fmt_rr(m["rr_last"]),
         "valid_until": fmt_time(snap.get("valid_until")) if snap.get("valid_until") else "",
         "stamp": fmt_dt(snap.get("published_at") or now_iso()), "tz": c.get("timezone", ""),
         "lang": card_lang_of(c.get("card_lang")), "logo": bool(c.get("card_logo", True)),
         "watermark": bool(c.get("card_watermark", True)), "frame": bool(c.get("card_frame", True)),
         "footer": str(c.get("card_footer") or "").strip(),
+        "notice_rr": bool(c.get("card_notice_rr")),
     }
 
 
@@ -323,15 +326,26 @@ def render_card(data: dict) -> bytes:
         text(d, (126, 158), N["title"], tfont, C["gold"], True)
         text(d, (126, 214), N["cap"], 22, C["muted"], False)
         pub_t = data.get("pub_time", "")
-        tiles = ((L["sym"], data["symbol"], C["gold"]), (L["valid_short"], data["valid_until"] or "—", C["buy"]),
-                 (L["pub"], pub_t or "—", C["muted"]))
-        x0, gap_t, tile_w = 420, 14, 198
+        if data.get("notice_rr"):                                # فقط ریسک، ریوارد و ریسک به ریوارد؛ جهت و قیمت مخفی
+            tiles = ((L["valid_short"], data["valid_until"] or "—", C["muted"]),
+                     (L["risk"], f"{data['risk_pips']} pips", C["sell"]),
+                     (L["reward"], f"{data['reward_pips']} pips", C["buy"]), (L["rr"], data["rr"], C["gold"]))
+            x0, gap_t, tile_w = 420, 10, 148
+        else:
+            tiles = ((L["sym"], data["symbol"], C["gold"]), (L["valid_short"], data["valid_until"] or "—", C["buy"]),
+                     (L["pub"], pub_t or "—", C["muted"]))
+            x0, gap_t, tile_w = 420, 14, 198
         for i, (label, value, col) in enumerate(tiles):
             x1 = x0 + i * (tile_w + gap_t)
             rrect(d, (x1, 112, x1 + tile_w, 252), 22, fill=C["panel"])
-            d.rectangle([k(x1 + 20), k(112), k(x1 + 20 + 44), k(116)], fill=col)
-            text(d, (x1 + 20, 158), label, 22 if lang != "en" else 20, C["muted"], True)
-            text(d, (x1 + 20, 210), value, 36, C["text"], True)
+            d.rectangle([k(x1 + 16), k(112), k(x1 + 16 + 44), k(116)], fill=col)
+            lf, vf = 22 if lang != "en" else 20, 36
+            while lf > 12 and tw(label, lf, True) > tile_w - 28:
+                lf -= 1
+            while vf > 18 and tw(value, vf, True) > tile_w - 28:
+                vf -= 1
+            text(d, (x1 + 16, 158), label, lf, C["muted"], True)
+            text(d, (x1 + 16, 210), value, vf, C["text"], True)
         rrect(d, TRACK, 26, fill=C["panel"])
         img = watermark(img)
         d = ImageDraw.Draw(img)

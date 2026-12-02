@@ -2396,6 +2396,31 @@ class SignalCard(BotBase):
             gp.set_setting("card_notice_title", "x" * 29, OWNER)
         self.assertEqual(gp.set_setting("card_notice_cta", "ورود به ربات", OWNER), "ورود به ربات")
 
+    def test_notice_card_can_show_only_risk_reward(self):
+        gp = self.gp
+        self.assertFalse(gp.card_data(self.snap(), False, notice=True)["notice_rr"])             # پیش‌فرض: خاموش
+        plain = gp.render_card(gp.card_data(self.snap(), False, notice=True))
+        gp.set_setting("card_notice_rr", "true", OWNER)
+        gp._settings_cache.update(at=0.0, v=None)
+        data = gp.card_data(self.snap(), False, notice=True)
+        self.assertTrue(data["notice_rr"] and data["notice"] and not data["with_prices"])       # قیمت‌ها همچنان مخفی
+        for lang in ("en", "fa", "mix"):
+            self.assertTrue(gp.render_card({**data, "lang": lang}).startswith(self.PNG))
+        self.assertNotEqual(gp.render_card(data), plain)
+
+    def test_notice_foot_and_cap_are_editable(self):
+        gp = self.gp
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("card_notice_foot", "x" * 41, OWNER)
+        gp.set_setting("card_notice_foot", "اطلاعیه · ریسک دارد", OWNER)
+        gp.set_setting("card_notice_cap", "خبر ویژه", OWNER)
+        gp._settings_cache.update(at=0.0, v=None)
+        data = gp.card_data(self.snap(), False, notice=True)
+        self.assertEqual((data["custom"]["card_notice_foot"], data["custom"]["card_notice_cap"]), ("اطلاعیه · ریسک دارد", "خبر ویژه"))
+        N = gp._card_notice_texts(data, "fa")
+        self.assertEqual((N["foot"], N["cap"]), ("اطلاعیه · ریسک دارد", "خبر ویژه"))
+        self.assertEqual(gp.set_setting("card_notice_foot", "-", OWNER), "")           # «-» ⇒ پیش‌فرض
+
     def test_notice_card_renders_and_texts_are_editable(self):
         gp = self.gp
         base = gp.card_data(self.snap(), False, notice=True)
