@@ -927,10 +927,14 @@ async def cmd_syncfees(update, ctx, uid):
     rep = sync_fees(actor=uid)
     if rep.get("skipped"):
         return await safe_send(ctx.bot, uid, t("a_syncfees_skipped"))
-    sent = await flush_user_notices(ctx.bot)
     await safe_send(ctx.bot, uid, t("a_syncfees_done", checked=rep["checked"], lot_adjusted=rep["lot_adjusted"],
                                    fee_now=rep["fee_now"], fee_scheduled=rep["fee_scheduled"],
-                                   custom=len(rep["custom"]), out_of_range=len(rep["out_of_range"]), sent=sent))
+                                   custom=len(rep["custom"]), out_of_range=len(rep["out_of_range"])))
+    if rep["lot_changes"]:
+        lines = [f"• {u_}: {fmt_lot(a)} / {fmt_lot(b)}" for u_, a, b in rep["lot_changes"][:40]]
+        extra = len(rep["lot_changes"]) - 40
+        await safe_send(ctx.bot, uid, t("a_syncfees_lots", n=len(rep["lot_changes"]), rows=Raw("\n".join(lines)),
+                                       more=Raw(f"\n… و {extra} مورد دیگر" if extra > 0 else "")))
 
 @admin_cmd("validate", "/recheck شناسه [ساعت] علت", 2)
 async def cmd_recheck(update, ctx, uid):

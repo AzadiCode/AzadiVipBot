@@ -319,8 +319,7 @@ class LotBoundsAndMigration(Base):
         self.assertEqual((u["fee_pct"], u["fee_group"]), (20.0, "mid"))       # هنوز مشارکتی نبوده ⇒ همین الان
         self.assertIsNone(u.get("pending_change"))
         self.assertEqual(rep["fee_now"], 1)
-        note = [n for n in u["notices"] if n["key"] == "fee_basis_notice"][0]
-        self.assertIn("20", note["params"]["pct"])
+        self.assertFalse(u.get("notices"))                                    # هیچ پیامی برای عضو صف نمی‌شود
 
     def test_sync_schedules_for_tomorrow_when_member_already_participated_today(self):
         gp = self.gp
@@ -352,7 +351,8 @@ class LotBoundsAndMigration(Base):
         self.assertEqual(u["lot"], 0.10)                                      # به سقف مجاز برای ۱۰۰۰ دلار رسید
         self.assertEqual((u["fee_pct"], u["fee_group"]), (20.0, "mid"))       # و نرخ با لات جدید حساب شد
         self.assertEqual(rep["lot_adjusted"], 1)
-        self.assertTrue(any(n["key"] == "lot_adjusted_notice" for n in u["notices"]))
+        self.assertEqual(rep["lot_changes"], [(30, 0.50, 0.10)])             # فقط در گزارش ادمین می‌آید
+        self.assertFalse(u.get("notices"))
 
     def test_sync_raises_too_low_lot_to_minimum(self):
         gp = self.gp
@@ -401,16 +401,13 @@ class LotBoundsAndMigration(Base):
         gp.migrate_fee_basis()                                                # بار دوم خودکار اجرا نمی‌شود
         self.assertEqual(gp.get_user(32)["fee_pct"], 15.0)
 
-    def test_notices_are_sent_once_and_cleared(self):
+    def test_sync_never_sends_anything_to_members(self):
         gp = self.gp
         self.member(33, balance=5000, lot="0.10")
         self.lot_mode()
         gp.sync_fees(actor=OWNER)
-        bot = FakeBot()
-        self.assertGreaterEqual(asyncio.run(gp.flush_user_notices(bot)), 1)
-        self.assertEqual(gp.get_user(33)["notices"], [])
-        self.assertEqual(asyncio.run(gp.flush_user_notices(bot)), 0)
-        self.assertTrue(any("به‌روزرسانی قوانین کارمزد" in x[2] for x in bot.sent))
+        self.assertFalse(hasattr(gp, "flush_user_notices"))
+        self.assertFalse(gp.get_user(33).get("notices"))
 
     def test_new_texts_render(self):
         gp = self.gp

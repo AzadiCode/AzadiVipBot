@@ -77,7 +77,6 @@ async def _post_init(app: Application):
                              asyncio.create_task(warmup_referral_cards(app.bot), name="card-warmup")]
     bot_ready_event.set()
     log.info(f"ربات @{BOT_USERNAME} آماده است")
-    app.bot_data["tasks"].append(asyncio.create_task(flush_user_notices(app.bot), name="user-notices"))
 
 
 async def _post_shutdown(app: Application):
