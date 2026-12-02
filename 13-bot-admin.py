@@ -211,14 +211,31 @@ def panel_signal(sid: str):
     count = storage.participations.count({"signal_id": sid, "status": "active"})
     book_closed = bool(s.get("day")) and _book_closed(s["day"])
     extra = t("a_signal_exit_line", price=fmt_price(s["exit_price"])) if s.get("exit_price") else ""
+    if s.get("outcome"):
+        extra += t("a_signal_outcome_line", outcome=outcome_label(s))
+        if s.get("exit_pips") is not None:
+            extra += f"  |  {fmt_pips(s['exit_pips'], signed=True)} پیپ  |  {_fmt_r(s.get('exit_rr'))}"
+    if s.get("events"):
+        lines = [t("a_signal_event_line", at=fmt_dt(e["at"]), label=EVENT_FA.get(e["kind"], e["kind"]),
+                   price=Raw(t("a_ev_price", price=fmt_price(e["price"])) if e.get("price") else ""),
+                   note=Raw(t("a_ev_note", note=e["note"]) if e.get("note") else "")) for e in s["events"][-8:]]
+        extra += t("a_signal_events_title", lines=Raw("\n".join(lines)))
     if s["status"] in ("published", "closed") and book_closed:
         extra += t("a_signal_day_closed_line")
     text = t("a_signal_detail", sid=sid, version=_version_tag(s), status=SIGNAL_FA[s["status"]],
              body=signal_body(s), count=count, extra=Raw(extra))
     rows = []
     if s["status"] == "published":
+        step = []
+        if not s.get("activated_at"):
+            step.append((BTN["a_activate"], f"adm:sga:{sid}"))
+        if not s.get("risk_free_at"):
+            step.append((BTN["a_riskfree"], f"adm:sgf:{sid}"))
+        if step:
+            rows.append(step)
         rows.append([(BTN["a_close_sig"], f"adm:sgc:{sid}")])
-        rows.append([(BTN["a_parts"], f"adm:sgp:{sid}"), (BTN["a_cancel_sig"], f"adm:sgx:{sid}")])
+        rows.append([(BTN["a_parts"], f"adm:sgp:{sid}"),
+                     (BTN["a_cancel_sig"] if s.get("activated_at") else BTN["a_cancel_limit"], f"adm:sgx:{sid}")])
     elif s["status"] == "closed":
         rows.append([(BTN["a_sig_report"], f"adm:sgr:{sid}"), (BTN["a_parts"], f"adm:sgp:{sid}")])
         if not book_closed:
@@ -528,6 +545,10 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_close", "sid": p[1], "correction": act == "sgk"})
         return await safe_send(bot, uid, t("a_ask_correct_price" if act == "sgk" else "a_ask_close_price", sid=p[1]), _cancel_kb())
+    if act in ("sga", "sgf"):                                         # فعال شد / ریسک‌فری ⇒ توضیح اختیاری
+        need_signal(p[1])
+        set_awaiting(uid, {"type": "a_sig_event", "sid": p[1], "kind": "activate" if act == "sga" else "risk_free"})
+        return await safe_send(bot, uid, t("a_ask_event_note"), _cancel_kb())
     if act == "sgx":
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_cancel_sig", "sid": p[1]})
@@ -700,9 +721,23 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         return await send_draft_card(bot, uid, update_draft(aw["sid"], uid, notes=note))
     if typ in ("a_sig_photo", "a_start_photo", "a_invite_photo"):
         raise GoldError("err_photo_expected")
+    if typ == "a_sig_event":
+        note = "" if text.strip() == "0" else text.strip()
+        if len(note) > 400:
+            raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
+        if aw["kind"] == "activate":
+            sig, uids = mark_activated(aw["sid"], uid, note)
+            await notify_activated(bot, sig, uids, note)
+            okkey = "a_signal_activated_ok"
+        else:
+            sig, uids = set_risk_free(aw["sid"], uid, note)
+            await notify_risk_free(bot, sig, uids, note)
+            okkey = "a_signal_riskfree_ok"
+        return await safe_send(bot, uid, t(okkey, sid=sig["sid"], count=len(uids)), kb(_nav(f"adm:sg:{sig['sid']}")))
     if typ == "a_close":
-        res = close_signal(aw["sid"], text, "اصلاح نتیجه" if aw.get("correction") else "manual", uid,
-                           correction=bool(aw.get("correction")))
+        price, _, note = text.strip().partition(" ")
+        res = close_signal(aw["sid"], price, "اصلاح نتیجه" if aw.get("correction") else "manual", uid,
+                           correction=bool(aw.get("correction")), note=note.strip()[:400])
         await notify_results(bot, res)
         return await safe_send(bot, uid, t("a_signal_closed", sid=aw["sid"], count=len(res["participations"])),
                                kb(_nav(f"adm:sg:{aw['sid']}")))
@@ -1004,17 +1039,29 @@ async def cmd_revise(update, ctx, uid):
     await notify_revision(ctx.bot, sig, uids)
     await safe_send(ctx.bot, uid, t("a_signal_revised", sid=sid, version=sig["version"], count=len(uids)))
 
-@admin_cmd("*", "/closesignal شناسه قیمت‌خروج [علت]", 2)
+@admin_cmd("*", "/closesignal شناسه قیمت‌خروج [توضیح]", 2)
 async def cmd_closesignal(update, ctx, uid):
-    res = close_signal(ctx.args[0], ctx.args[1], " ".join(ctx.args[2:]) or "manual", uid)
+    res = close_signal(ctx.args[0], ctx.args[1], "manual", uid, note=" ".join(ctx.args[2:])[:400])
     await notify_results(ctx.bot, res)
     await safe_send(ctx.bot, uid, t("a_signal_closed", sid=ctx.args[0], count=len(res["participations"])))
 
-@admin_cmd("*", "/correctsignal شناسه قیمت‌خروج [علت]", 2)
+@admin_cmd("*", "/correctsignal شناسه قیمت‌خروج [توضیح]", 2)
 async def cmd_correctsignal(update, ctx, uid):
-    res = close_signal(ctx.args[0], ctx.args[1], " ".join(ctx.args[2:]) or "اصلاح نتیجه", uid, correction=True)
+    res = close_signal(ctx.args[0], ctx.args[1], "اصلاح نتیجه", uid, correction=True, note=" ".join(ctx.args[2:])[:400])
     await notify_results(ctx.bot, res)
     await safe_send(ctx.bot, uid, t("a_signal_closed", sid=ctx.args[0], count=len(res["participations"])))
+
+@admin_cmd("*", "/activatesignal شناسه [توضیح]", 1)
+async def cmd_activatesignal(update, ctx, uid):
+    sig, uids = mark_activated(ctx.args[0], uid, " ".join(ctx.args[1:])[:400])
+    await notify_activated(ctx.bot, sig, uids, " ".join(ctx.args[1:])[:400])
+    await safe_send(ctx.bot, uid, t("a_signal_activated_ok", sid=sig["sid"], count=len(uids)))
+
+@admin_cmd("*", "/riskfree شناسه [توضیح]", 1)
+async def cmd_riskfree(update, ctx, uid):
+    sig, uids = set_risk_free(ctx.args[0], uid, " ".join(ctx.args[1:])[:400])
+    await notify_risk_free(ctx.bot, sig, uids, " ".join(ctx.args[1:])[:400])
+    await safe_send(ctx.bot, uid, t("a_signal_riskfree_ok", sid=sig["sid"], count=len(uids)))
 
 @admin_cmd("*", "/cancelsignal شناسه علت", 2)
 async def cmd_cancelsignal(update, ctx, uid):

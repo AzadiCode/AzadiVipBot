@@ -23,7 +23,7 @@ ADMIN_COMMANDS = {
     "setbalance": (cmd_setbalance, "*"), "syncfees": (cmd_syncfees, "*"), "setlot": (cmd_setlot, "*"), "setfee": (cmd_setfee, "*"),
     "newsignal": (cmd_newsignal, "*"), "signalhelp": (cmd_signalhelp, "*"), "revise": (cmd_revise, "*"),
     "closesignal": (cmd_closesignal, "*"), "correctsignal": (cmd_correctsignal, "*"),
-    "cancelsignal": (cmd_cancelsignal, "*"), "participants": (cmd_participants, "*"),
+    "cancelsignal": (cmd_cancelsignal, "*"), "activatesignal": (cmd_activatesignal, "*"), "riskfree": (cmd_riskfree, "*"), "participants": (cmd_participants, "*"),
     "closeday": (cmd_closeday, "*"), "day": (cmd_day, "*"), "settle": (cmd_settle, "*"), "paid": (cmd_paid, "*"),
     "settings": (cmd_settings, "*"), "set": (cmd_set, "*"), "cardhelp": (cmd_cardhelp, "*"), "startphoto": (cmd_startphoto, "*"), "invitephoto": (cmd_invitephoto, "*"), "cardcheck": (cmd_cardcheck, "*"), "ledger": (cmd_ledger, "*"), "audit": (cmd_audit, "*"),
     "report": (cmd_report, "*"), "signalreport": (cmd_signalreport, "*"),

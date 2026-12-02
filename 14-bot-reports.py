@@ -28,7 +28,7 @@ def report_text(start: str, end: str) -> str:
 def signal_report_text(sid: str) -> str:
     c = signal_scorecard(sid)
     s = c["signal"]
-    return t("a_signalreport_card", sid=sid, direction=DIRECTION_FA[s["direction"]], status=SIGNAL_FA[s["status"]],
+    return t("a_signalreport_card", sid=sid, direction=DIRECTION_FA[s["direction"]], status=SIGNAL_FA[s["status"]] + (" | " + outcome_label(s) if s.get("outcome") else ""),
              entry=fmt_price(s["entry"]), exit_price=fmt_price(s["exit_price"]) if s.get("exit_price") else "—",
              parts=c["participations"], wins=c["wins"], losses=c["losses"], flat=c["flat"],
              net=fmt_pnl(c["net"]), avg=fmt_pnl(c["avg"]))

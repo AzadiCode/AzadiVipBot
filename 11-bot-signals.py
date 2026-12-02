@@ -181,23 +181,45 @@ async def notify_revision(bot: Bot, sig: dict, uids: list):
                                     direction=DIRECTION_FA[sig["direction"]], levels=levels, rr=rr,
                                     notes=_notes_block(sig)))
 
+def _admin_note(note: str) -> Raw:
+    return Raw(t("signal_admin_note", note=note) if note else "")
+
+def _fmt_r(x) -> str:
+    return "—" if x is None else f"{float(x):+.1f}R"
+
 async def notify_results(bot: Bot, closed: dict):
     sig = closed["signal"]
     pip = D(cfg().get("pip_size") or "0.1")
     ref_pips = signed_pips(sig["direction"], sig["entry"], sig["exit_price"], pip)
     await channel_post(bot, "channel_closed", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
-                       pips=fmt_pips(ref_pips, signed=True))
+                       outcome=outcome_label(sig), pips=fmt_pips(ref_pips, signed=True))
+    note = _admin_note(sig.get("close_note") or "")
     for p in closed["participations"]:
         r = p["result"]
         await safe_send(bot, p["uid"], t("signal_result_dm", sid=sig["sid"], direction=DIRECTION_FA[p["direction"]],
-                                         entry=fmt_price(p["entry_ref"]), exit_price=fmt_price(r["exit_price"]),
+                                         outcome=outcome_label(sig), entry=fmt_price(p["entry_ref"]),
+                                         exit_price=fmt_price(r["exit_price"]),
                                          pips=fmt_pips(to_pips(r["price_move"], pip), signed=True),
-                                         lot=fmt_lot(p["lot"]), net=fmt_pnl(r["net"])))
+                                         rr=_fmt_r(sig.get("exit_rr")), lot=fmt_lot(p["lot"]),
+                                         net=fmt_pnl(r["net"]), note=note))
 
 async def notify_cancel(bot: Bot, sig: dict, uids: list):
     await channel_post(bot, "channel_cancelled", sid=sig["sid"])
+    key = "signal_limit_cancelled_dm" if sig.get("outcome") == "limit_cancelled" else "signal_cancelled_dm"
+    levels = levels_block(sig)
     for uid in uids:
-        await safe_send(bot, uid, t("signal_cancelled_dm", sid=sig["sid"]))
+        await safe_send(bot, uid, t(key, sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]], levels=levels,
+                                    reason=sig.get("close_reason") or "—"))
+
+async def notify_activated(bot: Bot, sig: dict, uids: list, note: str = ""):
+    for uid in uids:
+        await safe_send(bot, uid, t("signal_activated_dm", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
+                                    entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), note=_admin_note(note)))
+
+async def notify_risk_free(bot: Bot, sig: dict, uids: list, note: str = ""):
+    for uid in uids:
+        await safe_send(bot, uid, t("signal_riskfree_dm", sid=sig["sid"], entry=fmt_price(sig["entry"]),
+                                    note=_admin_note(note)))
 
 async def notify_settlement(bot: Bot, invoices: list):
     for inv in invoices:

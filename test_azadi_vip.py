@@ -737,6 +737,68 @@ class Settlement(Base):
         self.assertEqual(inv[2]["amount"], 2.25)             # (20−12.5)×۳۰٪
 
 
+class SignalOutcomes(Base):
+    """لغو پیش از فعال‌شدن، ریسک‌فری و نوع نتیجه‌ی سیگنال (ثبت در سوابق، بدون اثر منفی روی کارمزد)."""
+
+    def test_cancel_before_activation_is_limit_cancel_and_voids_without_fee(self):
+        gp = self.gp
+        self.member(1)
+        s = self.signal()
+        gp.participate(1, s["sid"])
+        sig, uids = gp.cancel_signal(s["sid"], OWNER, "قیمت به ورود نرسید")
+        self.assertEqual((sig["outcome"], uids), ("limit_cancelled", [1]))
+        self.assertEqual(sig["close_reason"], "قیمت به ورود نرسید")
+        self.assertEqual(gp.storage.participations.get({"uid": 1})["status"], "void")
+        self.assertEqual(sig["events"][-1]["kind"], "limit_cancelled")
+
+    def test_cancel_after_activation_is_plain_cancel(self):
+        gp = self.gp
+        self.member(1)
+        s = self.signal()
+        gp.participate(1, s["sid"])
+        gp.mark_activated(s["sid"], OWNER, "فعال شد")
+        sig, _ = gp.cancel_signal(s["sid"], OWNER, "خبر مهم")
+        self.assertEqual(sig["outcome"], "cancelled")
+        self.assertEqual([e["kind"] for e in sig["events"]], ["activated", "cancelled"])
+
+    def test_risk_free_then_exit_at_entry_has_no_profit_and_no_fee(self):
+        gp = self.gp
+        self.member(1)
+        s = self.signal()
+        gp.participate(1, s["sid"])
+        sig, uids = gp.set_risk_free(s["sid"], OWNER, "ریسک‌فری")
+        self.assertEqual(uids, [1])
+        self.assertTrue(sig["risk_free_at"] and sig["activated_at"])          # ریسک‌فری یعنی سیگنال فعال هم بوده
+        with self.assertRaises(gp.GoldError):
+            gp.set_risk_free(s["sid"], OWNER)                                  # دوباره ممکن نیست
+        res = gp.close_signal(s["sid"], 2650, "manual", OWNER)
+        closed = res["signal"]
+        self.assertEqual((closed["outcome"], closed["exit_pips"], closed["exit_rr"]), ("risk_free_exit", 0.0, 0.0))
+        self.assertEqual(gp.fee_for(res["participations"][0]["result"]["net"], 20), 0)
+
+    def test_close_outcomes_and_derived_pips_rr(self):
+        gp = self.gp
+        cases = [(2660, "target", 100.0, 1.0), (2655, "profit", 50.0, 0.5),
+                 (2640, "stop_loss", -100.0, -1.0), (2645, "loss", -50.0, -0.5), (2650, "breakeven", 0.0, 0.0)]
+        for px, outcome, pips, rr in cases:
+            s = self.signal()
+            c = gp.close_signal(s["sid"], px, "manual", OWNER, note="تست")["signal"]
+            self.assertEqual((c["outcome"], c["exit_pips"], c["exit_rr"]), (outcome, pips, rr), px)
+            self.assertEqual(c["close_note"], "تست")
+        self.assertEqual(c["events"][-1]["kind"], "closed")
+
+    def test_participate_flow_unchanged_after_activation_mark(self):
+        gp = self.gp
+        self.member(1)
+        s = self.signal()
+        with self.assertRaises(gp.GoldError):
+            gp.mark_activated(self.signal(publish=False)["sid"], OWNER)       # پیش‌نویس قابل علامت‌گذاری نیست
+        gp.mark_activated(s["sid"], OWNER)
+        with self.assertRaises(gp.GoldError):
+            gp.mark_activated(s["sid"], OWNER)                                 # تکراری
+        self.assertEqual(gp.participate(1, s["sid"])["status"], "ok")
+
+
 class Exceptions(Base):
     def test_open_decide_and_void(self):
         gp = self.gp
@@ -1215,8 +1277,7 @@ class EndToEnd(BotBase):
         self.assertEqual(gp.storage.participations.count({"uid": 7}), 1)
 
         self.cmd(gp.cmd_closeday, OWNER, "/closeday 2654", ["2654"])
-        self.assertTrue(any(gp.t("signal_result_dm", sid=sid, direction=gp.DIRECTION_FA["BUY"], entry="2650.00",
-                                 exit_price="2654.00", pips="+40", lot="0.10", net=gp.fmt_pnl(40)) == m
+        self.assertTrue(any(f"نتیجه سیگنال {sid}" in m and "2654.00" in m and gp.fmt_pnl(40) in m
                             for m in self.bot.texts(7)))
         self.cmd(gp.cmd_settle, OWNER, "/settle")
         inv = gp.storage.invoices.get({"uid": 7})
@@ -1474,6 +1535,42 @@ class AdminPanel(BotBase):
         self.click(OWNER, f"adm:sgx:{sid}")
         self.say(OWNER, "اشتباه بود")
         self.assertEqual(gp.get_signal(sid)["status"], "cancelled")
+
+    def _open_signal_without_images(self):
+        """مثل _member_with_open_signal ولی بدون مسیر کارت تصویری (مستقل از Pillow)."""
+        gp = self.gp
+        self.register_member(7); self.click(OWNER, "adm:ap:7")
+        self.cmd(gp.cmd_newsignal, OWNER, "/newsignal\nbuy\nentry: 2650\nsl: 2640\ntp: 2660")
+        sid = gp.storage.signals.get({})["sid"]
+        gp.publish_signal(sid, OWNER)
+        self.assertEqual(gp.participate(7, sid)["status"], "ok")
+        return sid
+
+    def test_activate_riskfree_close_and_cancel_messages_reach_participants(self):
+        gp = self.gp
+        sid = self._open_signal_without_images()
+        self.click(OWNER, f"adm:sga:{sid}"); self.say(OWNER, "0")
+        self.assertTrue(any("فعال شد" in m and sid in m for m in self.bot.texts(7)))
+        self.click(OWNER, f"adm:sgf:{sid}"); self.say(OWNER, "حد ضرر رو ببر روی ورود")
+        rf = [m for m in self.bot.texts(7) if "ریسک‌فری سیگنال" in m][-1]
+        self.assertIn("2650.00", rf)
+        self.assertIn("حد ضرر رو ببر روی ورود", rf)
+        self.click(OWNER, f"adm:sgc:{sid}"); self.say(OWNER, "2650 بستیم روی ورود")
+        res = [m for m in self.bot.texts(7) if f"نتیجه سیگنال {sid}" in m][-1]
+        self.assertIn("خروج ریسک‌فری", res)
+        self.assertIn("بستیم روی ورود", res)
+        self.assertEqual(gp.get_signal(sid)["outcome"], "risk_free_exit")
+        self.assertIn("ریسک‌فری", gp.panel_signal(sid)[0])                      # سوابق در پنل ادمین
+
+    def test_limit_cancel_message_has_levels_reason_and_no_fee_note(self):
+        gp = self.gp
+        sid = self._open_signal_without_images()
+        self.click(OWNER, f"adm:sgx:{sid}"); self.say(OWNER, "قیمت به ورود نرسید")
+        m = [x for x in self.bot.texts(7) if "قبل از فعال شدن لغو شد" in x][-1]
+        self.assertIn("2640.00", m)                                            # مشخصات سیگنال
+        self.assertIn("قیمت به ورود نرسید", m)                                 # دلیل
+        self.assertIn("کارمزدی", m)
+        self.assertEqual(gp.get_signal(sid)["outcome"], "limit_cancelled")
 
     def test_member_actions_by_buttons_and_find(self):
         gp = self.gp

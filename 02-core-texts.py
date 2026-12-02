@@ -44,6 +44,16 @@ VALIDATION_FA = {
     "suspended": "✕ عضویت تعلیق‌شده",
 }
 INVOICE_FA = {"Pending": "○ در انتظار پرداخت", "Paid": "✓ پرداخت‌شده", "Overdue": "! سررسیدگذشته", "Suspended": "✕ معلق"}
+OUTCOME_FA = {
+    "limit_cancelled": "✕ لغو پیش از فعال‌شدن (لیمیت)", "cancelled": "✕ لغو توسط مدیر",
+    "risk_free_exit": "◇ خروج ریسک‌فری (نقطه ورود)", "breakeven": "◇ خروج روی نقطه ورود",
+    "target": "✓ رسیدن به هدف", "profit": "✓ خروج با سود",
+    "stop_loss": "✕ حد ضرر", "loss": "✕ خروج با ضرر",
+}
+EVENT_FA = {
+    "activated": "● فعال شد", "risk_free": "◇ ریسک‌فری روی نقطه ورود", "limit_cancelled": "✕ لغو پیش از فعال‌شدن",
+    "cancelled": "✕ لغو", "closed": "✓ بسته شد", "corrected": "◇ اصلاح نتیجه",
+}
 SIGNAL_FA = {"draft": "○ پیش‌نویس", "published": "● فعال", "closed": "◇ بسته‌شده", "cancelled": "✕ لغوشده"}
 DIRECTION_FA = {"BUY": "▲ خرید (BUY)", "SELL": "▼ فروش (SELL)"}
 GROUP_FA = {"low": "کمتر از ۱۰۰ دلار", "mid": "۱۰۰ تا ۵۰۰ دلار", "high": "بالاتر از ۵۰۰ دلار"}
@@ -132,6 +142,9 @@ BTN = {
     "a_close_sig": "بستن با قیمت خروج",
     "a_correct_sig": "اصلاح نتیجه",
     "a_cancel_sig": "لغو سیگنال",
+    "a_cancel_limit": "لغو (فعال نشده)",
+    "a_activate": "فعال شد",
+    "a_riskfree": "اعلام ریسک‌فری",
     "a_parts": "مشارکت‌کنندگان",
     "a_sig_report": "کارنامه سیگنال",
     "a_close_day": "بستن سیگنال‌های باز",
@@ -150,7 +163,7 @@ BTN = {
     "a_m_rejected": "ردشده",
     "a_m_all": "همه",
     # دعوت و درآمد
-    "ref_menu": "درامد دلاری بدون سرمایه اولیه",
+    "ref_menu": "دعوت دوستان و کسب درآمد",
     "ref_guide": "راهنمای کسب درآمد",
     "ref_share": "دریافت بنر اختصاصی",
     "ref_withdraw": "درخواست برداشت",
@@ -167,7 +180,7 @@ BTN_STYLE = {
     "pay_claim": "success", "a_approve": "success", "a_publish": "success", "a_paid": "success", "a_yes": "success",
     "a_settle_yes": "success",
     "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger",
-    "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger",
+    "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger", "a_cancel_limit": "danger", "a_activate": "success", "a_riskfree": "primary",
     "rules": "primary", "view_receipt": "primary", "signals_menu": "primary", "performance_menu": "primary",
     "help_menu": "primary", "archive": "primary", "report": "primary", "invoice": "primary",
     "send_video": "primary", "recheck": "primary", "active_signals": "primary",
@@ -185,6 +198,8 @@ BTN = {k: _latin_digits(v) for k, v in BTN.items()}
 VALIDATION_FA = {k: _latin_digits(v) for k, v in VALIDATION_FA.items()}
 INVOICE_FA = {k: _latin_digits(v) for k, v in INVOICE_FA.items()}
 SIGNAL_FA = {k: _latin_digits(v) for k, v in SIGNAL_FA.items()}
+OUTCOME_FA = {k: _latin_digits(v) for k, v in OUTCOME_FA.items()}
+EVENT_FA = {k: _latin_digits(v) for k, v in EVENT_FA.items()}
 DIRECTION_FA = {k: _latin_digits(v) for k, v in DIRECTION_FA.items()}
 GROUP_FA = {k: _latin_digits(v) for k, v in GROUP_FA.items()}
 EXC_STATUS_FA = {k: _latin_digits(v) for k, v in EXC_STATUS_FA.items()}
@@ -297,7 +312,8 @@ TEXTS = {
         "\n"
         "حجم معاملاتی (لات) رو انتخاب کن. این مقدار، مبنای حجم معاملات تو در تمام سیگنال‌های مجموعه خواهد بود.\n"
         "\n"
-        "◆ لات مجاز شما: {lot_lo} تا {lot_hi}\n"
+        "◆ موجودی ثبت‌شده: {balance}\n"
+        "◆ لات مجاز: {lot_lo} تا {lot_hi}\n"
         "◆ مثال: {lot_lo}\n"
         "\n"
         "• توجه: لات انتخاب‌شده پس از تأیید عضویت ثابت خواهد بود. هرگونه تغییر در اون، نیازمند ثبت درخواست و تأیید مدیریت مجموعه است."
@@ -471,7 +487,8 @@ TEXTS = {
     "channel_closed": (
         "<b>✓ سیگنال {sid} بسته شد</b>\n"
         "\n"
-        "{direction}  |  حرکت مرجع: {pips} پیپ\n"
+        "{direction}  |  {outcome}\n"
+        "حرکت مرجع: {pips} پیپ\n"
         "\n"
         "نتیجه‌ی هر عضو داخل ربات ارسال می‌شه."
     ),
@@ -559,18 +576,54 @@ TEXTS = {
         "<b>✓ نتیجه سیگنال {sid}</b>\n"
         "\n"
         "<b>XAUUSD  |  {direction}</b>\n"
+        "◆ نتیجه: {outcome}\n"
         "◆ ورود مرجع: {entry}\n"
         "◆ خروج مرجع: {exit_price}\n"
-        "◆ حرکت قیمت: {pips} پیپ\n"
+        "◆ حرکت قیمت: {pips} پیپ  |  {rr}\n"
         "◆ لات ثابت: {lot}\n"
         "\n"
         "<b>نتیجه مشارکت تو: {net}</b>\n"
-        "• این مقدار در خالص امروزت لحاظ می‌شه."
+        "• این مقدار در خالص امروزت لحاظ می‌شه.{note}"
+    ),
+    "signal_admin_note": "\n\n<b>◆ توضیح مدیر</b>\n{note}",
+    "signal_activated_dm": (
+        "<b>● سیگنال {sid} فعال شد</b>\n"
+        "\n"
+        "قیمت به نقطه‌ی ورود رسید و موقعیت مرجع باز شد.\n"
+        "\n"
+        "<b>XAUUSD  |  {direction}</b>\n"
+        "◆ ورود مرجع: {entry}\n"
+        "◆ حد ضرر: {sl}{note}"
+    ),
+    "signal_riskfree_dm": (
+        "<b>◇ ریسک‌فری سیگنال {sid}</b>\n"
+        "\n"
+        "حد ضرر رو بیار روی نقطه‌ی ورود ({entry}).\n"
+        "\n"
+        "• اگه قیمت برگرده و به نقطه‌ی ورود برسه، سیگنال همون‌جا بسته می‌شه و نتیجه‌ش حدود صفره.\n"
+        "• اگه به سمت هدف ادامه بده، نتیجه با قیمت خروج نهایی حساب می‌شه.{note}"
     ),
     "signal_cancelled_dm": (
         "<b>! سیگنال {sid} لغو شد</b>\n"
         "\n"
-        "این مشارکت از محاسبات روزانه حذف شد. دلیل لغو در سوابق سیگنال ثبت شده."
+        "این مشارکت از محاسبات روزانه حذف شد و کارمزدی بابتش حساب نمی‌شه.\n"
+        "\n"
+        "<b>XAUUSD  |  {direction}</b>\n"
+        "\n"
+        "{levels}\n"
+        "\n"
+        "<b>دلیل لغو:</b> {reason}"
+    ),
+    "signal_limit_cancelled_dm": (
+        "<b>! سیگنال {sid} قبل از فعال شدن لغو شد</b>\n"
+        "\n"
+        "قیمت به نقطه‌ی ورود نرسید و سیگنال لغو شد. مشارکت تو از محاسبات روزانه حذف شد و کارمزدی بابتش حساب نمی‌شه.\n"
+        "\n"
+        "<b>XAUUSD  |  {direction}</b>\n"
+        "\n"
+        "{levels}\n"
+        "\n"
+        "<b>دلیل لغو:</b> {reason}"
     ),
 
     # منوی اصلی و زیرمنوها
@@ -805,8 +858,10 @@ TEXTS = {
         "<b>◆ سیگنال‌ها</b>\n"
         "/newsignal — ساخت سیگنال\n"
         "/revise شناسه — اصلاح نسخه سیگنال\n"
-        "/closesignal شناسه قیمت‌خروج [علت] — بستن سیگنال\n"
-        "/cancelsignal شناسه علت — لغو سیگنال\n"
+        "/activatesignal شناسه [توضیح] — علامت‌گذاری «فعال شد»\n"
+        "/riskfree شناسه [توضیح] — اعلام ریسک‌فری روی نقطه ورود\n"
+        "/closesignal شناسه قیمت‌خروج [توضیح] — بستن سیگنال\n"
+        "/cancelsignal شناسه علت — لغو سیگنال (دلیل برای مشارکت‌کنندگان ارسال می‌شه)\n"
         "/participants شناسه — مشاهده مشارکت‌کنندگان\n\n"
         "<b>◆ پایان روز و تسویه</b>\n"
         "/closeday قیمت‌خروج — بستن سیگنال‌های باز\n"
@@ -1021,9 +1076,17 @@ TEXTS = {
     "a_image_private": "پیوست شده  (فقط برای مشارکت‌کنندگان)",
     "a_signal_exit_line": "\nقیمت خروج: {price}",
     "a_signal_day_closed_line": "\n! دفتر این روز بسته شده و نتیجه دیگه قابل تغییر نیست.",
-    "a_ask_close_price": "قیمت خروج سیگنال {sid} رو بفرست (مثلاً 2654.5).\nنتیجه برای همه‌ی مشارکت‌کنندگان محاسبه و ارسال می‌شه.\nبرای انصراف، /cancel رو بفرست.",
+    "a_ask_close_price": "قیمت خروج سیگنال {sid} رو بفرست (مثلاً 2654.5).\nاگه خواستی توضیحی هم برای مشارکت‌کنندگان بیاد، بعد از قیمت بنویس (مثلاً 2654.5 حد سود دستی).\nنوع نتیجه، پیپ و ریوارد خودکار از روی قیمت درمیاد و نتیجه برای همه‌ی مشارکت‌کنندگان ارسال می‌شه.\nبرای انصراف، /cancel رو بفرست.",
     "a_ask_correct_price": "قیمت خروج جدید برای اصلاح نتیجه‌ی {sid} رو بفرست.\nنتیجه‌ی مشارکت‌ها دوباره محاسبه می‌شه.\nبرای انصراف، /cancel رو بفرست.",
-    "a_ask_cancel_reason": "علت لغو سیگنال {sid} رو بنویس. مشارکت‌های فعال از محاسبات روز حذف می‌شن.\nبرای انصراف، /cancel رو بفرست.",
+    "a_ask_cancel_reason": "دلیل لغو سیگنال {sid} رو بنویس. این دلیل همراه مشخصات سیگنال برای مشارکت‌کنندگان ارسال می‌شه. مشارکت‌ها از محاسبات روز حذف می‌شن و کارمزدی نمی‌گیری.\nبرای انصراف، /cancel رو بفرست.",
+    "a_ask_event_note": "اگه می‌خوای توضیحی به پیام مشارکت‌کنندگان اضافه بشه بنویس، وگرنه 0 بفرست.\nبرای انصراف، /cancel رو بفرست.",
+    "a_signal_activated_ok": "✓ سیگنال {sid} فعال علامت خورد. اطلاعیه برای {count} مشارکت‌کننده ارسال شد.",
+    "a_signal_riskfree_ok": "✓ ریسک‌فری سیگنال {sid} روی نقطه‌ی ورود ثبت شد. اطلاعیه برای {count} مشارکت‌کننده ارسال شد.",
+    "a_signal_outcome_line": "\nنتیجه: {outcome}",
+    "a_signal_events_title": "\n\n<b>سوابق سیگنال</b>\n{lines}",
+    "a_signal_event_line": "• {at}  |  {label}{price}{note}",
+    "a_ev_price": "  |  قیمت {price}",
+    "a_ev_note": "  |  {note}",
     "a_ask_closeday_price": "قیمت خروج مرجع برای بستن {count} سیگنال بازِ روز {day} رو بفرست.\nبرای انصراف، /cancel رو بفرست.",
     "a_day_hint_open": "\n\n! {count} سیگنال هنوز بازه. اول اون‌ها رو ببند.",
     "a_day_hint_ready": "\n\n✓ همه‌ی سیگنال‌ها نتیجه دارن؛ می‌تونی تسویه کنی.",
@@ -1207,7 +1270,7 @@ COMMAND_DESC = {
     "restrict": "محدودکردن مشارکت", "unrestrict": "رفع محدودیت", "suspend": "تعلیق عضویت",
     "unsuspend": "رفع تعلیق", "newsignal": "ساخت پیش‌نویس سیگنال", "signalhelp": "قالب ساخت سیگنال",
     "revise": "اصلاح سیگنال", "closesignal": "بستن سیگنال", "correctsignal": "اصلاح نتیجه سیگنال",
-    "cancelsignal": "لغو سیگنال", "participants": "مشارکت‌کنندگان سیگنال", "closeday": "بستن سیگنال‌های باز روز",
+    "cancelsignal": "لغو سیگنال", "activatesignal": "علامت‌گذاری فعال شدن سیگنال", "riskfree": "اعلام ریسک‌فری سیگنال", "participants": "مشارکت‌کنندگان سیگنال", "closeday": "بستن سیگنال‌های باز روز",
     "day": "عملکرد روزانه", "settle": "تسویه روزانه", "paid": "ثبت پرداخت صورت‌حساب",
     "settings": "تنظیمات", "set": "تغییر تنظیم", "cardhelp": "راهنمای کارت و کانال", "cardcheck": "بررسی فارسی بودن کارت", "ledger": "راستی‌آزمایی دفترکل", "audit": "رویدادهای ثبت‌شده",
     "members": "فهرست اعضا", "report": "گزارش عملکرد بازه", "signalreport": "کارنامه سیگنال",

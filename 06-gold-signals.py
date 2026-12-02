@@ -235,6 +235,67 @@ def _book_closed(day: str) -> bool:
     b = storage.daily_books.get({"day": day})
     return bool(b and b.get("status") == "closed")
 
+def _add_event(sid: str, kind: str, actor: int, **extra):
+    """سابقه‌ی رخدادهای سیگنال (فعال شد، ریسک‌فری، لغو، خروج...) برای نمایش به ادمین."""
+    with storage.lock:
+        sig = get_signal(sid)
+        ev = {"kind": kind, "at": now_iso(), "by": actor, **{k: v for k, v in extra.items() if v not in (None, "")}}
+        storage.signals.update({"sid": sid}, set={"events": list(sig.get("events") or []) + [ev]})
+
+def classify_outcome(sig: dict, px) -> dict:
+    """نتیجه‌ی سیگنال از روی قیمت خروج: نوع نتیجه، پیپ و ریوارد (علامت‌دار؛ مثبت = به نفع جهت سیگنال)."""
+    tol = D("0.005")
+    entry, sl, px = D(sig["entry"]), D(sig["sl"]), D(str(px))
+    sign = D(1) if sig["direction"] == "BUY" else D(-1)
+    move = (px - entry) * sign
+    pip = D(cfg().get("pip_size") or "0.1")
+    if pip <= 0:
+        pip = D("0.1")
+    risk = abs(entry - sl)
+    hit_tp = next((i for i, tp in enumerate(sig["tps"], 1) if abs(D(str(tp)) - px) <= tol), None)
+    if abs(px - entry) <= tol:
+        outcome = "risk_free_exit" if sig.get("risk_free_at") else "breakeven"
+    elif move > 0:
+        outcome = "target" if hit_tp else "profit"
+    else:
+        outcome = "stop_loss" if abs(px - sl) <= tol else "loss"
+    return {"outcome": outcome, "hit_tp": hit_tp if outcome == "target" else None,
+            "exit_pips": float(to_pips(move, pip)), "exit_rr": float((move / risk).quantize(D("0.1"))) if risk else None}
+
+def outcome_label(sig: dict) -> str:
+    """برچسب نتیجه‌ی سیگنال برای نمایش (خالی اگر هنوز نتیجه‌ای ثبت نشده)."""
+    lab = OUTCOME_FA.get(sig.get("outcome") or "", "")
+    if sig.get("outcome") == "target" and sig.get("hit_tp"):
+        lab += f" {sig['hit_tp']}"
+    return lab
+
+def mark_activated(sid: str, actor: int, note: str = ""):
+    """علامت‌گذاری «سیگنال فعال شد» (قیمت به نقطه‌ی ورود رسید). (سیگنال, فهرست uid مشارکت‌کنندگان)"""
+    sig = need_signal(sid)
+    if sig["status"] != "published":
+        raise GoldError("err_bad_state", detail="فقط سیگنال منتشرشده قابل فعال‌سازی است")
+    if sig.get("activated_at"):
+        raise GoldError("err_bad_state", detail="این سیگنال قبلاً فعال علامت خورده است")
+    storage.signals.update({"sid": sid}, set={"activated_at": now_iso()})
+    _add_event(sid, "activated", actor, note=note)
+    audit(actor, "signal.activate", sid, {"note": note})
+    return get_signal(sid), [p["uid"] for p in storage.participations.find({"signal_id": sid, "status": "active"})]
+
+def set_risk_free(sid: str, actor: int, note: str = ""):
+    """اعلام ریسک‌فری روی نقطه‌ی ورود. (سیگنال, فهرست uid مشارکت‌کنندگان)"""
+    sig = need_signal(sid)
+    if sig["status"] != "published":
+        raise GoldError("err_bad_state", detail="فقط سیگنال منتشرشده قابل ریسک‌فری است")
+    if sig.get("risk_free_at"):
+        raise GoldError("err_bad_state", detail="ریسک‌فری قبلاً اعلام شده است")
+    upd = {"risk_free_at": now_iso()}
+    if not sig.get("activated_at"):
+        upd["activated_at"] = now_iso()
+    storage.signals.update({"sid": sid}, set=upd)
+    _add_event(sid, "risk_free", actor, price=float(sig["entry"]), note=note)
+    audit(actor, "signal.risk_free", sid, {"price": float(sig["entry"]), "note": note})
+    return get_signal(sid), [p["uid"] for p in storage.participations.find({"signal_id": sid, "status": "active"})]
+
 def cancel_signal(sid: str, actor: int, reason: str):
     """(سیگنال, فهرست uid های حذف‌شده)."""
     sig = need_signal(sid)
@@ -242,20 +303,22 @@ def cancel_signal(sid: str, actor: int, reason: str):
         raise GoldError("err_bad_state", detail="این سیگنال قابل لغو نیست")
     if sig.get("day") and _book_closed(sig["day"]):
         raise GoldError("err_day_closed")
+    outcome = "limit_cancelled" if (sig["status"] == "published" and not sig.get("activated_at")) else "cancelled"
     sig = storage.signals.find_and_update({"sid": sid}, set={"status": "cancelled", "close_reason": reason,
-                                                            "closed_at": now_iso()})
+                                                            "closed_at": now_iso(), "outcome": outcome})
+    _add_event(sid, outcome, actor, note=reason)
     parts = storage.participations.find({"signal_id": sid, "status": "active"})
     storage.participations.update({"signal_id": sid, "status": "active"},
                                   set={"status": "void", "settle_status": "void"}, many=True)
-    audit(actor, "signal.cancel", sid, {"reason": reason, "voided": len(parts)})
-    return sig, [p["uid"] for p in parts]
+    audit(actor, "signal.cancel", sid, {"reason": reason, "voided": len(parts), "outcome": outcome})
+    return get_signal(sid), [p["uid"] for p in parts]
 
 def _compute(p: dict, exit_price) -> dict:
     r = trade_result(p["direction"], p["entry_ref"], exit_price, p["lot"], p["contract_size"], p["cost_per_lot"])
     return {"exit_price": float(exit_price), "price_move": float(r["price_move"]), "gross": float(r["gross"]),
             "cost": float(r["cost"]), "net": float(r["net"]), "computed_at": now_iso()}
 
-def close_signal(sid: str, exit_price, reason: str, actor: int, correction: bool = False) -> dict:
+def close_signal(sid: str, exit_price, reason: str, actor: int, correction: bool = False, note: str = "") -> dict:
     """
     بستن سیگنال با قیمت خروج مرجع و ثبت نتیجه‌ی هر مشارکت.
     correction=True: اصلاح نتیجه‌ی سیگنال بسته‌شده (فقط تا قبل از تسویه‌ی روز؛ در سابقه ثبت می‌شود).
@@ -271,8 +334,10 @@ def close_signal(sid: str, exit_price, reason: str, actor: int, correction: bool
     if _book_closed(sig["day"]):
         raise GoldError("err_day_closed")
     old_exit = sig.get("exit_price")
+    res_info = classify_outcome(sig, px)
     storage.signals.update({"sid": sid}, set={
-        "status": "closed", "exit_price": float(px), "close_reason": reason,
+        "status": "closed", "exit_price": float(px), "close_reason": reason, "close_note": note or "",
+        **res_info,
         "closed_at": sig.get("closed_at") or now_iso(),
         **({"corrected_at": now_iso()} if correction else {})})
     updated = []
@@ -280,6 +345,7 @@ def close_signal(sid: str, exit_price, reason: str, actor: int, correction: bool
         res = _compute(p, px)
         storage.participations.update({"pid": p["pid"]}, set={"result": res})
         updated.append({**p, "result": res})
+    _add_event(sid, "corrected" if correction else "closed", actor, price=float(px), outcome=res_info["outcome"], note=note)
     audit(actor, "signal.correct" if correction else "signal.close", sid,
           {"exit": float(px), "old_exit": old_exit, "reason": reason, "participations": len(updated)})
     return {"signal": get_signal(sid), "participations": updated}
