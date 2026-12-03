@@ -275,6 +275,9 @@ def panel_day(day: str):
         rows.append([(BTN["a_settle"], f"adm:ds:{day}")])
     if d["participations"]:
         rows.append([(BTN["a_export"], f"adm:csv:{day}"), (BTN["a_day_users"], f"adm:du:{day}")])
+    for s_ in signals_of_day(day)[:10]:                          # مدیریت تک‌تک سیگنال‌های همین روز
+        rows.append([(t("a_signal_btn", sid=s_["sid"], direction=DIRECTION_FA[s_["direction"]],
+                        status=SIGNAL_FA[s_["status"]]).replace("&amp;", "&"), f"adm:sg:{s_['sid']}")])
     others = [x for x in pending_days() if x != day][:3]
     if others:
         rows.append([(x, f"adm:day:{x}") for x in others])
@@ -649,7 +652,10 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 
     # ── عملیات مالک: سیگنال‌ها ──
     if act == "sigs":
-        sigs = draft_signals() + signals_of_day(trading_day())        # پیش‌نویس‌های منتشرنشده بالای فهرست
+        today = trading_day()
+        # پیش‌نویس‌ها، سیگنال‌های باز روزهای قبل (هنوز بسته‌نشده)، و سیگنال‌های امروز
+        old_open = storage.signals.find({"status": "published", "day": {"$ne": today}}, sort=("published_at", 1))
+        sigs = draft_signals() + old_open + signals_of_day(today)
         rows = [[(t("a_signal_btn", sid=s["sid"], direction=DIRECTION_FA[s["direction"]],
                     status=SIGNAL_FA[s["status"]]).replace("&amp;", "&"), f"adm:sg:{s['sid']}")] for s in sigs[:15]]
         rows.insert(0, [(BTN["a_new_signal"], "adm:newsig")])
