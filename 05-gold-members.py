@@ -236,8 +236,28 @@ def set_awaiting(uid: int, value: Optional[dict]):
     storage.users.update({"uid": uid}, set={"awaiting": value})
 
 def user_label(u: dict) -> str:
-    name = u.get("full_name") or "—"
+    """برچسب متنی ساده (برای دکمه‌ها): نام + @یوزرنیم؛ بدون نام، شناسه‌ی عددی."""
+    if not u:
+        return "—"
+    name = u.get("full_name") or str(u.get("uid") or "—")
     return f"{name} @{u['username']}" if u.get("username") else name
+
+def user_ref(u: Optional[dict] = None, uid: Optional[int] = None, full: bool = False) -> Raw:
+    """نمایش خوانا برای ادمین داخل پیام‌ها (HTML):
+    • کاربر یوزرنیم دارد  → @یوزرنیم (با full=True: نام + @یوزرنیم)
+    • یوزرنیم ندارد       → لینک مستقیم پروفایل (tg://user?id=…) با نام او
+    فقط شناسه‌ی عددی داده شود، کاربر از دیتابیس خوانده می‌شود؛ اگر پیدا نشد، لینک با خود شناسه."""
+    if u is None and uid is not None:
+        u = get_user(uid)
+    uid = (u or {}).get("uid", uid)
+    if uid is None:
+        return Raw("—")
+    if u and u.get("username"):
+        handle = "@" + _html.escape(str(u["username"]))
+        name = u.get("full_name")
+        return Raw(f"{_html.escape(name)} {handle}" if (full and name) else handle)
+    name = (u or {}).get("full_name") or str(uid)
+    return Raw(f'<a href="tg://user?id={int(uid)}">{_html.escape(name)}</a>')
 
 def overdue_count(uid: int) -> int:
     return storage.invoices.count({"uid": uid, "status": "Overdue"})

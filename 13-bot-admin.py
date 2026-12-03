@@ -110,14 +110,14 @@ def day_text(day: str, with_users: bool = True) -> str:
             net=fmt_pnl(d["net"]), fees=fmt_money(d["fees"]),
             book=t("a_book_closed") if d["book"] == "closed" else t("a_book_open"))
     if with_users and d["users"]:
-        lines = [t("a_day_user_line", uid=u["uid"], net=fmt_pnl(u["net"]), fee=fmt_money(u["fee"]))
+        lines = [t("a_day_user_line", uid=user_ref(uid=u["uid"]), net=fmt_pnl(u["net"]), fee=fmt_money(u["fee"]))
                  for u in sorted(d["users"], key=lambda x: -x["net"])[:30]]
         txt += "\n\n" + "\n".join(lines)
     return txt
 
 def user_card(u: dict) -> str:
     pc = u.get("pending_change")
-    return t("a_user_card", uid=u["uid"], name=user_label(u), status=VALIDATION_FA[u["validation"]],
+    return t("a_user_card", uid=u["uid"], name=user_ref(u, full=True), status=VALIDATION_FA[u["validation"]],
              declared=fmt_money(u["declared_balance"]) if u.get("declared_balance") else "—",
              verified=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
              lot=fmt_lot(u["lot"]) if u.get("lot") else "—", group=group_label(u.get("fee_group")),
@@ -141,6 +141,7 @@ def panel_user(viewer: int, u: dict):
         extra.append((BTN["a_video"], f"adm:vid:{uid}"))
     if can(viewer, "*"):
         extra.append((BTN["a_history"], f"adm:uh:{uid}"))
+        extra.append((BTN["a_user_parts"], f"adm:up:{uid}"))
     if extra:
         rows.append(extra)
     rows.append(_nav("adm:mem"))
@@ -258,7 +259,7 @@ def panel_day(day: str):
         text += t("a_day_hint_ready")
         rows.append([(BTN["a_settle"], f"adm:ds:{day}")])
     if d["participations"]:
-        rows.append([(BTN["a_export"], f"adm:csv:{day}")])
+        rows.append([(BTN["a_export"], f"adm:csv:{day}"), (BTN["a_day_users"], f"adm:du:{day}")])
     others = [x for x in pending_days() if x != day][:3]
     if others:
         rows.append([(x, f"adm:day:{x}") for x in others])
@@ -267,7 +268,7 @@ def panel_day(day: str):
 
 def _request_card_text(r: dict, u: dict) -> str:
     is_lot = r["type"] == "lot"
-    return t("a_request_card", kind=REQ_FA[r["type"]], name=user_label(u), uid=u["uid"],
+    return t("a_request_card", kind=REQ_FA[r["type"]], name=user_ref(u, full=True), uid=u["uid"],
              value=fmt_lot(r["value"]) if is_lot else fmt_money(r["value"]),
              current=(fmt_lot(r["current"]) if is_lot else fmt_money(r["current"])) if r["current"] else "—")
 
@@ -287,8 +288,24 @@ def panel_cases(uid: int):
                          f"adm:cs:ex:{e['eid']}")])
     return t("a_cases_pick", count=len(reqs) + len(excs)), kb(*buttons, _nav())
 
-def panel_members(status: str = None):
-    """status=None → صفحه‌ی انتخاب وضعیت؛ وگرنه فهرست اعضای همان وضعیت (all = همه)."""
+MEMBERS_PAGE_SIZE = 10
+
+def find_user_by_text(text: str) -> dict:
+    """جستجوی عضو با شناسه‌ی عددی، @یوزرنیم یا لینک t.me/یوزرنیم."""
+    q = (text or "").strip()
+    if q.lstrip("-").isdigit():
+        return need_user(int(q))
+    q = re.sub(r"^(?:https?://)?(?:t\.me/|telegram\.me/)", "", q).lstrip("@").strip().lower()
+    if not q:
+        raise GoldError("err_user_not_found")
+    for u in storage.users.find({}):
+        if (u.get("username") or "").lower() == q:
+            return u
+    raise GoldError("err_user_not_found")
+
+def panel_members(status: str = None, page: int = 1, newest_first: bool = True):
+    """status=None → صفحه‌ی انتخاب وضعیت؛ وگرنه فهرست صفحه‌بندی‌شده‌ی اعضای همان وضعیت (all = همه).
+    همه‌ی اعضا با دکمه‌های صفحه قبل/بعد در دسترس‌اند و ترتیب (جدید/قدیم) قابل تغییر است."""
     if status is None:
         d = dashboard()
         text = t("a_members_menu", active=d["active"], pending=d["pending"], resubmit=d["resubmit"],
@@ -296,20 +313,130 @@ def panel_members(status: str = None):
         chips = [(BTN[f"a_m_{k}"], f"adm:mem:{k}") for k in ("approved", "pending", "resubmit", "suspended", "rejected")]
         return text, kb(*_pairs(chips), [(BTN["a_m_all"], "adm:mem:all"), (BTN["a_find"], "adm:find")], _nav())
     flt = None if status == "all" else status
-    res = members_list(flt, 10)
+    size, page = MEMBERS_PAGE_SIZE, max(1, page)
+    res = members_list(flt, size, (page - 1) * size, newest_first)
+    pages = max(1, -(-res["total"] // size))
+    if page > pages:
+        page = pages
+        res = members_list(flt, size, (page - 1) * size, newest_first)
     if not res["rows"]:
         return t("a_members_empty"), kb(_nav("adm:mem"))
     label = VALIDATION_FA[flt] if flt else t("a_members_all")
-    more = t("a_members_more", shown=len(res["rows"])) if res["total"] > len(res["rows"]) else ""
+    first = (page - 1) * size + 1
+    lines = "\n".join(t("a_members_row", n=first + i, who=user_ref(u, full=True), status=VALIDATION_FA[u["validation"]], uid=u["uid"])
+                      for i, u in enumerate(res["rows"]))
+    more = t("a_members_page", page=page, pages=pages, first=first, last=first + len(res["rows"]) - 1,
+             total=res["total"], order=t("a_order_new" if newest_first else "a_order_old"), rows=Raw(lines))
+    o = "n" if newest_first else "o"
     rows = [[(t("a_member_btn", name=user_label(u), status=VALIDATION_FA[u["validation"]]).replace("&amp;", "&"),
               f"adm:u:{u['uid']}")] for u in res["rows"]]
+    nav = []
+    if page > 1:
+        nav.append((BTN["a_page_prev"], f"adm:mem:{status}:{page - 1}:{o}"))
+    if page < pages:
+        nav.append((BTN["a_page_next"], f"adm:mem:{status}:{page + 1}:{o}"))
+    if nav:
+        rows.append(nav)
+    rows.append([(BTN["a_sort_old"] if newest_first else BTN["a_sort_new"],
+                  f"adm:mem:{status}:1:{'o' if newest_first else 'n'}")])
     return t("a_members_pick", label=label, count=res["total"], more=Raw(more)), kb(*rows, _nav("adm:mem"))
+
+USER_DAYS_PAGE = 8
+DAY_USERS_PAGE = 10
+
+def _pager(prefix: str, page: int, pages: int) -> list:
+    nav = []
+    if page > 1:
+        nav.append((BTN["a_page_prev"], f"{prefix}:{page - 1}"))
+    if page < pages:
+        nav.append((BTN["a_page_next"], f"{prefix}:{page + 1}"))
+    return nav
+
+def panel_user_parts(uid: int, page: int = 1):
+    """روزهای مشارکت یک عضو؛ هر روز → سیگنال‌ها و نتیجه‌ی همان روز."""
+    u = need_user(uid)
+    size, page = USER_DAYS_PAGE, max(1, page)
+    res = user_days(uid, (page - 1) * size, size)
+    pages = max(1, -(-res["total"] // size))
+    if page > pages:
+        page = pages
+        res = user_days(uid, (page - 1) * size, size)
+    if not res["rows"]:
+        return t("a_uparts_empty"), kb(_nav(f"adm:u:{uid}"))
+    more = t("a_uparts_page", page=page, pages=pages) if pages > 1 else ""
+    rows = [[(t("a_uparts_btn", day=r["day"], count=r["count"], net=fmt_pnl(r["net"]), fee=fmt_money(r["fee"])).replace("&amp;", "&"),
+              f"adm:ud:{uid}:{r['day']}")] for r in res["rows"]]
+    nav = _pager(f"adm:up:{uid}", page, pages)
+    if nav:
+        rows.append(nav)
+    rows.append(_nav(f"adm:u:{uid}"))
+    return t("a_uparts_title", who=user_ref(u, full=True), total=res["total"], more=Raw(more)), kb(*rows)
+
+def _part_result_text(p: dict, sig) -> str:
+    if p["status"] != "active":
+        return t("a_uday_void")
+    if not p.get("result"):
+        return t("a_uday_open")
+    label = outcome_label(sig) if sig and sig.get("outcome") else ""
+    return fmt_pnl(p["result"]["net"]) + (f"  ({label})" if label else "")
+
+def panel_user_day(uid: int, day: str):
+    """سیگنال‌های یک روز برای یک عضو: جهت، لات، نتیجه‌ی هرکدام + جمع‌بندی روز و وضعیت صورت‌حساب."""
+    if not is_valid_day(day):
+        raise GoldError("a_bad_day")
+    u = need_user(uid)
+    d = user_day_detail(uid, day)
+    back = kb([(BTN["a_day_users"], f"adm:du:{day}")], _nav(f"adm:up:{uid}"))
+    if not d["items"]:
+        return t("a_uparts_empty"), back
+    lines = []
+    for i, it in enumerate(d["items"], 1):
+        p, sig = it["p"], it["signal"]
+        lines.append(t("a_uday_line", n=i, sid=p["signal_id"], direction=DIRECTION_FA.get(p.get("direction"), "—"),
+                       lot=fmt_lot(p["lot"]), result=Raw(_part_result_text(p, sig))))
+    sm = d["summary"]
+    if sm:
+        inv = d["invoice"]
+        inv_txt = f"{inv['invoice_id']}  |  {INVOICE_FA[inv['status']]}  |  {fmt_money(inv['amount'])}" if inv else t("a_uday_no_invoice")
+        summary = t("a_uday_summary", count=sm["count"], positive=fmt_pnl(sm["positive"]), negative=fmt_pnl(sm["negative"]),
+                    net=fmt_pnl(sm["net"]), pct=fmt_pct(sm["pct"]), fee=fmt_money(sm["fee"]), invoice=Raw(inv_txt))
+        if sm["pending"]:
+            summary += t("a_uday_pending", count=sm["pending"])
+    else:
+        summary = t("a_uday_no_active")
+    return t("a_uday_card", who=user_ref(u, full=True), day=day, lines=Raw("\n".join(lines)), summary=Raw(summary)), back
+
+def panel_day_users(day: str, page: int = 1):
+    """همه‌ی کاربران یک روز با لینک/یوزرنیم؛ هر کدام → سیگنال‌ها و نتیجه‌شان در همان روز."""
+    if not is_valid_day(day):
+        raise GoldError("a_bad_day")
+    size, page = DAY_USERS_PAGE, max(1, page)
+    res = day_users(day, (page - 1) * size, size)
+    pages = max(1, -(-res["total"] // size))
+    if page > pages:
+        page = pages
+        res = day_users(day, (page - 1) * size, size)
+    if not res["rows"]:
+        return t("a_uparts_empty"), kb(_nav(f"adm:day:{day}"))
+    first = (page - 1) * size + 1
+    lines, rows = [], []
+    for i, r in enumerate(res["rows"]):
+        u = get_user(r["uid"])
+        lines.append(t("a_dayusers_row", n=first + i, who=user_ref(u, uid=r["uid"], full=True), count=r["count"],
+                       net=fmt_pnl(r["net"]), fee=fmt_money(r["fee"])))
+        rows.append([(user_label(u or {"uid": r["uid"]}).replace("&amp;", "&"), f"adm:ud:{r['uid']}:{day}")])
+    more = "\n\n" + "\n".join(lines) + (t("a_uparts_page", page=page, pages=pages) if pages > 1 else "")
+    nav = _pager(f"adm:du:{day}", page, pages)
+    if nav:
+        rows.append(nav)
+    rows.append(_nav(f"adm:day:{day}"))
+    return t("a_dayusers_title", day=day, total=res["total"], more=Raw(more)), kb(*rows)
 
 def panel_invoices():
     invs = open_invoices()
     if not invs:
         return t("a_invoices_empty"), _back()
-    lines = [t("a_invoice_line", invoice_id=i["invoice_id"], uid=i["uid"], amount=fmt_money(i["amount"]),
+    lines = [t("a_invoice_line", invoice_id=i["invoice_id"], uid=user_ref(uid=i["uid"]), amount=fmt_money(i["amount"]),
                status=INVOICE_FA[i["status"]], claim=t("a_claim_mark") if i.get("claimed_at") else "")
              for i in invs[:30]]
     rows = [[(t("a_paid_btn", invoice_id=i["invoice_id"], amount=fmt_money(i["amount"])).replace("&amp;", "&"),
@@ -428,7 +555,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         u = need_user(_int(p[1]))
         v = latest_validation(u["uid"], "submitted")
         grp = fee_group(u["declared_balance"], cfg(), u.get("lot")) if u.get("declared_balance") else {"key": "low", "pct": None}
-        text = t("a_new_submission", name=user_label(u), uid=u["uid"], balance=fmt_money(u["declared_balance"] or 0),
+        text = t("a_new_submission", name=user_ref(u, full=True), uid=u["uid"], balance=fmt_money(u["declared_balance"] or 0),
                  group=group_label(grp["key"]), pct=fmt_pct(grp["pct"]), lot=fmt_lot(u["lot"] or 0),
                  consent=u.get("consent_version") or "—")
         return await send_review_card(bot, uid, text, v, review_kb(u["uid"]))
@@ -442,13 +569,13 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         if act == "ap":
             u = approve_user(target, uid)
             await send_panel(bot, target, get_user(target), intro=t("approved"))
-            return await safe_send(bot, uid, t("a_approved_ok", uid=target, group=group_label(u["fee_group"]),
+            return await safe_send(bot, uid, t("a_approved_ok", uid=user_ref(uid=target), group=group_label(u["fee_group"]),
                                                pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])), kb(_nav("adm:queue")))
         if act == "rj":
             set_awaiting(uid, {"type": "a_reject", "uid": target})
-            return await safe_send(bot, uid, t("a_ask_reason_reject", uid=target), _cancel_kb())
+            return await safe_send(bot, uid, t("a_ask_reason_reject", uid=user_ref(uid=target)), _cancel_kb())
         set_awaiting(uid, {"type": "a_recheck", "uid": target})
-        return await safe_send(bot, uid, t("a_ask_reason_recheck", uid=target, hours=cfg()["resubmit_hours"]), _cancel_kb())
+        return await safe_send(bot, uid, t("a_ask_reason_recheck", uid=user_ref(uid=target), hours=cfg()["resubmit_hours"]), _cancel_kb())
 
     # ── درخواست‌ها و گزارش‌های مشکل ──
     if act == "cases":
@@ -477,7 +604,8 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 
     # ── اعضا ──
     if act == "mem":
-        return await show(update, *panel_members(p[1] if len(p) > 1 else None))
+        page = _int(p[2]) if len(p) > 2 and p[2].isdigit() else 1
+        return await show(update, *panel_members(p[1] if len(p) > 1 else None, page, not (len(p) > 3 and p[3] == "o")))
     if act == "u":
         return await show(update, *panel_user(uid, need_user(_int(p[1]))))
     if act == "find":
@@ -485,11 +613,17 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await safe_send(bot, uid, t("a_ask_find"), _cancel_kb())
     if act == "uh":
         return await show(update, user_history_text(_int(p[1])), kb(_nav(f"adm:u:{p[1]}")))
+    if act == "up":
+        return await show(update, *panel_user_parts(_int(p[1]), _int(p[2]) if len(p) > 2 else 1))
+    if act == "ud":
+        return await show(update, *panel_user_day(_int(p[1]), p[2]))
+    if act == "du":
+        return await show(update, *panel_day_users(p[1], _int(p[2]) if len(p) > 2 else 1))
     if act == "ua":
         action, target = p[1], _int(p[2])
         if action in ("warn", "restrict", "suspend"):
             set_awaiting(uid, {"type": "a_user_act", "uid": target, "action": action})
-            return await safe_send(bot, uid, t("a_ask_user_reason", uid=target, action=BTN[f"a_{action}"]), _cancel_kb())
+            return await safe_send(bot, uid, t("a_ask_user_reason", uid=user_ref(uid=target), action=BTN[f"a_{action}"]), _cancel_kb())
         if action == "unrestrict":
             restrict_user(target, uid, False)
             await safe_send(bot, target, t("unrestrict_notice"))
@@ -535,7 +669,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     if act == "sgp":
         sid = p[1]
         parts = participations_of_signal(sid)
-        lines = [t("a_participants_line", uid=x["uid"], lot=fmt_lot(x["lot"]), pct=fmt_pct(x["fee_pct"]),
+        lines = [t("a_participants_line", uid=user_ref(uid=x["uid"]), lot=fmt_lot(x["lot"]), pct=fmt_pct(x["fee_pct"]),
                    result=fmt_pnl(x["result"]["net"]) if x.get("result") else t("archive_open")) for x in parts[:60]]
         return await show(update, t("a_participants_title", sid=sid, count=len(parts), lines=Raw("\n".join(lines) or "—")),
                           kb(_nav(f"adm:sg:{sid}")))
@@ -817,12 +951,12 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
     if typ == "a_reject":
         reject_user(aw["uid"], uid, text)
         await safe_send(bot, aw["uid"], t("rejected", reason=text), reset_kb(support=True))
-        return await safe_send(bot, uid, t("a_rejected_ok", uid=aw["uid"]), kb(_nav("adm:queue")))
+        return await safe_send(bot, uid, t("a_rejected_ok", uid=user_ref(uid=aw["uid"])), kb(_nav("adm:queue")))
     if typ == "a_recheck":
         v = request_revalidation(aw["uid"], uid, text)
         await safe_send(bot, aw["uid"], t("revalidation_request", reason=text, deadline=fmt_dt(v["deadline"])),
                         kb([(BTN["send_video"], "m:vid")]))
-        return await safe_send(bot, uid, t("a_recheck_ok", uid=aw["uid"], deadline=fmt_dt(v["deadline"])), kb(_nav("adm:queue")))
+        return await safe_send(bot, uid, t("a_recheck_ok", uid=user_ref(uid=aw["uid"]), deadline=fmt_dt(v["deadline"])), kb(_nav("adm:queue")))
     if typ == "a_exc":
         ex = decide_exception(aw["eid"], uid, aw["action"], text)
         await safe_send(bot, ex["uid"], t("exc_decision_dm", eid=ex["eid"], status=EXC_STATUS_FA[ex["status"]], note=text))
@@ -867,7 +1001,7 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
     if typ == "a_find":
         if not can(uid, "view"):
             return await safe_send(bot, uid, t("no_permission"))
-        card, markup = panel_user(uid, need_user(_int(text.strip())))
+        card, markup = panel_user(uid, find_user_by_text(text))
         return await safe_send(bot, uid, card, markup)
     if typ == "a_user_act":
         if not can(uid, "exceptions"):
@@ -1042,7 +1176,7 @@ async def cmd_approve(update, ctx, uid):
     target = _int(ctx.args[0])
     u = approve_user(target, uid, fee_pct=ctx.args[1] if len(ctx.args) > 1 else None)
     await send_panel(ctx.bot, target, get_user(target), intro=t("approved"))
-    await safe_send(ctx.bot, uid, t("a_approved_ok", uid=target, group=group_label(u["fee_group"]),
+    await safe_send(ctx.bot, uid, t("a_approved_ok", uid=user_ref(uid=target), group=group_label(u["fee_group"]),
                                     pct=fmt_pct(u["fee_pct"]), lot=fmt_lot(u["lot"])))
     # کارت فقط پس از تأیید نهایی ساخته و در پیوی مالک آرشیو می‌شود.
     try:
@@ -1089,7 +1223,7 @@ async def cmd_recheck(update, ctx, uid):
     v = request_revalidation(target, uid, " ".join(rest), hours)
     await safe_send(ctx.bot, target, t("revalidation_request", reason=" ".join(rest), deadline=fmt_dt(v["deadline"])),
                     kb([(BTN["send_video"], "m:vid")]))
-    await safe_send(ctx.bot, uid, t("a_recheck_ok", uid=target, deadline=fmt_dt(v["deadline"])))
+    await safe_send(ctx.bot, uid, t("a_recheck_ok", uid=user_ref(uid=target), deadline=fmt_dt(v["deadline"])))
 
 @admin_cmd("exceptions", "/warn شناسه علت", 2)
 async def cmd_warn(update, ctx, uid):
@@ -1185,7 +1319,7 @@ async def cmd_participants(update, ctx, uid):
     sid = ctx.args[0]
     need_signal(sid)
     parts = participations_of_signal(sid)
-    lines = [t("a_participants_line", uid=p["uid"], lot=fmt_lot(p["lot"]), pct=fmt_pct(p["fee_pct"]),
+    lines = [t("a_participants_line", uid=user_ref(uid=p["uid"]), lot=fmt_lot(p["lot"]), pct=fmt_pct(p["fee_pct"]),
                result=fmt_pnl(p["result"]["net"]) if p.get("result") else t("archive_open")) for p in parts[:60]]
     await safe_send(ctx.bot, uid, t("a_participants_title", sid=sid, count=len(parts), lines=Raw("\n".join(lines) or "—")))
 

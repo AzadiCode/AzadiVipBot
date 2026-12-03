@@ -178,6 +178,7 @@ def _inv_extra(inv: dict) -> str:
         extra += t("invoice_pay_info", info=s["pay_info"]) if s["pay_info"] else t("invoice_pay_empty")
         if inv.get("claimed_at"):
             extra += t("invoice_claimed")
+        extra += t("invoice_notice")
     return extra
 
 def invoice_text(inv: dict) -> str:
@@ -214,7 +215,7 @@ async def claim_pay(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, inv
         return await show(update, t("pay_claim_dup"), kb(menu_button()))
     await show(update, t("pay_claim_ok"),
                kb([(BTN["invoice"], "m:inv")], [(BTN["performance_menu"], "m:performance_menu")], menu_button()))
-    await notify_staff(ctx.bot, t("a_claim_alert", uid=u["uid"], invoice_id=invoice_id),
+    await notify_staff(ctx.bot, t("a_claim_alert", uid=user_ref(u, full=True), invoice_id=invoice_id),
                        kb([(BTN["a_paid"], f"adm:paid:{invoice_id}")]), perm="*")
 
 
@@ -233,7 +234,7 @@ async def handle_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dic
             return await safe_send(ctx.bot, uid, t(err[0], **err[1]))
         set_awaiting(uid, None)
         await safe_send(ctx.bot, uid, t("request_received"), kb(menu_button()))
-        await notify_staff(ctx.bot, t("a_request_card", kind=REQ_FA[r["type"]], name=user_label(u), uid=uid,
+        await notify_staff(ctx.bot, t("a_request_card", kind=REQ_FA[r["type"]], name=user_ref(u, full=True), uid=uid,
                                       value=fmt_lot(r["value"]) if r["type"] == "lot" else fmt_money(r["value"]),
                                       current=(fmt_lot(r["current"]) if r["type"] == "lot" else fmt_money(r["current"]))
                                       if r["current"] else "—"),
@@ -273,7 +274,7 @@ async def handle_evidence(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dic
                 log.warning(f"ارسال مدرک: {e}")
 
 def exception_card(ex: dict, u: dict) -> str:
-    return t("a_exception_card", eid=ex["eid"], name=user_label(u), uid=u["uid"], kind=EXC_KIND_FA[ex["kind"]],
+    return t("a_exception_card", eid=ex["eid"], name=user_ref(u, full=True), uid=u["uid"], kind=EXC_KIND_FA[ex["kind"]],
              sid=ex.get("signal_id") or "—", deadline=fmt_dt(ex["deadline"]), status=EXC_STATUS_FA[ex["status"]],
              text=ex["text"])
 

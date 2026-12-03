@@ -22,13 +22,46 @@ def recent_range(days: int = 7) -> tuple:
 # ══════════════════════════════════════════════════════════════════════
 # اعضا
 # ══════════════════════════════════════════════════════════════════════
-def members_list(status: str = None, limit: int = 40) -> dict:
-    """status: یکی از کلیدهای VALIDATION_FA یا None (همه)."""
+def members_list(status: str = None, limit: int = 40, offset: int = 0, newest_first: bool = True) -> dict:
+    """status: یکی از کلیدهای VALIDATION_FA یا None (همه).
+    offset/limit = صفحه‌بندی؛ newest_first=False → قدیمی‌ترین‌ها اول. ترتیب با uid هم ثابت می‌شود تا صفحه‌ها جابه‌جا نشوند."""
     if status is not None and status not in VALIDATION_FA:
         raise GoldError("a_members_bad_status", allowed="، ".join(VALIDATION_FA))
     flt = {"validation": status} if status else {}
+    d = -1 if newest_first else 1
     return {"total": storage.users.count(flt),
-            "rows": storage.users.find(flt, sort=("created_at", -1), limit=limit)}
+            "rows": storage.users.find(flt, sort=[("created_at", d), ("uid", d)], limit=limit, skip=max(0, offset))}
+
+
+def user_days(uid: int, offset: int = 0, limit: int = 8) -> dict:
+    """روزهایی که کاربر در آن‌ها مشارکت داشته (جدیدترین اول) با خلاصه‌ی هر روز."""
+    by_day = {}
+    for p in storage.participations.find({"uid": uid}, sort=("seq", 1)):
+        by_day.setdefault(p["day"], []).append(p)
+    days = sorted(by_day, reverse=True)
+    rows = []
+    for day in days[max(0, offset):max(0, offset) + limit]:
+        active = [p for p in by_day[day] if p["status"] == "active"]
+        r = user_day_result(active) if active else None
+        rows.append({"day": day, "count": len(active), "voided": len(by_day[day]) - len(active),
+                     "net": r["net"] if r else Decimal(0), "fee": r["fee"] if r else Decimal(0),
+                     "pending": r["pending"] if r else 0})
+    return {"total": len(days), "rows": rows}
+
+
+def user_day_detail(uid: int, day: str) -> dict:
+    """همه‌ی مشارکت‌های یک کاربر در یک روز (به ترتیب ثبت) + جمع‌بندی و صورت‌حساب."""
+    parts = storage.participations.find({"uid": uid, "day": day}, sort=("seq", 1))
+    items = [{"p": p, "signal": get_signal(p["signal_id"])} for p in parts]
+    active = [p for p in parts if p["status"] == "active"]
+    return {"items": items, "summary": user_day_result(active) if active else None,
+            "invoice": storage.invoices.get({"uid": uid, "day": day})}
+
+
+def day_users(day: str, offset: int = 0, limit: int = 10) -> dict:
+    """کاربران یک روز (بیشترین خالص اول؛ برای ثبات صفحه‌ها با uid هم مرتب می‌شود)."""
+    users = sorted(day_summary(day)["users"], key=lambda x: (-x["net"], x["uid"]))
+    return {"total": len(users), "rows": users[max(0, offset):max(0, offset) + limit]}
 
 
 def public_user(u: dict) -> dict:

@@ -55,7 +55,7 @@ async def maintenance(bot: Bot):
                                 kb([(BTN["send_video"], "m:vid")]))
             for v in expired_rechecks():
                 u = get_user(v["uid"])
-                await notify_staff(bot, t("a_recheck_expired", name=user_label(u), uid=u["uid"]),
+                await notify_staff(bot, t("a_recheck_expired", name=user_ref(u, full=True), uid=u["uid"]),
                                    kb([(BTN["a_video"], f"adm:vid:{u['uid']}")]), perm="validate")
         except asyncio.CancelledError:
             raise

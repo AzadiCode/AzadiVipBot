@@ -4,15 +4,22 @@
 # سوابق عضو و خروجی CSV روز. مجوزها: فهرست اعضا = view | بقیه = owner.
 
 
-def members_text(status: str = None) -> str:
-    res = members_list(status, 40)
+MEMBERS_TEXT_PAGE = 25
+
+def members_text(status: str = None, page: int = 1) -> str:
+    page = max(1, page)
+    res = members_list(status, MEMBERS_TEXT_PAGE, (page - 1) * MEMBERS_TEXT_PAGE)
     if not res["rows"]:
         return t("a_members_empty")
-    lines = [t("a_members_line", uid=u["uid"], name=user_label(u), status=VALIDATION_FA[u["validation"]],
+    lines = [t("a_members_line", uid=u["uid"], name=user_ref(u, full=True), status=VALIDATION_FA[u["validation"]],
                lot=fmt_lot(u["lot"]) if u.get("lot") else "—", pct=fmt_pct(u.get("fee_pct")))
              for u in res["rows"]]
     label = VALIDATION_FA[status] if status else t("a_members_all")
-    return t("a_members_title", label=label, count=res["total"], lines=Raw("\n".join(lines)))
+    text = t("a_members_title", label=label, count=res["total"], lines=Raw("\n".join(lines)))
+    pages = -(-res["total"] // MEMBERS_TEXT_PAGE)
+    if page < pages:
+        text += t("a_members_foot", page=page, pages=pages, arg=status or "all", next=page + 1)
+    return text
 
 def report_text(start: str, end: str) -> str:
     r = period_report(start, end)
@@ -36,7 +43,7 @@ def signal_report_text(sid: str) -> str:
 def user_history_text(uid: int) -> str:
     h = user_history(uid)
     u = h["user"]
-    return t("a_userhistory_card", uid=uid, name=user_label(u), status=VALIDATION_FA[u["validation"]],
+    return t("a_userhistory_card", uid=uid, name=user_ref(u, full=True), status=VALIDATION_FA[u["validation"]],
              parts=h["participations"], days=h["days"], net=fmt_pnl(h["net"]), invoices=h["invoices"],
              paid=fmt_money(h["paid"]), unpaid=fmt_money(h["unpaid"]), warnings=u.get("warnings", 0))
 
@@ -70,8 +77,10 @@ async def send_day_csv(bot, uid: int, day: str):
 # ══════════════════════════════════════════════════════════════════════
 @admin_cmd("view")
 async def cmd_members(update, ctx, uid):
-    status = ctx.args[0].lower() if ctx.args else None
-    await safe_send(ctx.bot, uid, members_text(status))
+    args = [a.lower() for a in (ctx.args or [])]
+    page = int(args.pop()) if args and args[-1].isdigit() else 1
+    status = args[0] if args and args[0] != "all" else None
+    await safe_send(ctx.bot, uid, members_text(status, page))
 
 @admin_cmd("*")
 async def cmd_report(update, ctx, uid):

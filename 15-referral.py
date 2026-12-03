@@ -197,7 +197,7 @@ async def cb_referral(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, d
         if st["payable"] <= 0:
             return await show(update, t("ref_withdraw_none"), back)
         await show(update, t("ref_withdraw_sent"), back)
-        return await notify_staff(ctx.bot, t("a_ref_request", uid=u["uid"], name=user_label(u),
+        return await notify_staff(ctx.bot, t("a_ref_request", uid=u["uid"], name=user_ref(u, full=True),
                                              amount=fmt_money(st["payable"])),
                                   kb([(BTN["a_ref_payout"], f"adm:rfp:{u['uid']}")]), perm="*")
     await show(update, *referral_screen(u))
@@ -235,9 +235,9 @@ def panel_referrals():
         return t("a_ref_panel", invited=invited, pending=fmt_money(0), payable=fmt_money(0), paid=fmt_money(0),
                  lines=t("a_ref_empty")), _back()
     order = sorted(by.items(), key=lambda kv: (-kv[1]["payable"], -kv[1]["pending"]))[:15]
-    lines = [t("a_ref_line", uid=r, invited=storage.users.count({"referrer": r}), payable=fmt_money(d["payable"]),
+    lines = [t("a_ref_line", uid=user_ref(uid=r), invited=storage.users.count({"referrer": r}), payable=fmt_money(d["payable"]),
                pending=fmt_money(d["pending"]), paid=fmt_money(d["paid"])) for r, d in order]
-    rows = [[(t("a_ref_pay_btn", uid=r, amount=fmt_money(d["payable"])).replace("&amp;", "&"), f"adm:rfp:{r}")]
+    rows = [[(t("a_ref_pay_btn", uid=user_label(get_user(r) or {"uid": r}), amount=fmt_money(d["payable"])).replace("&amp;", "&"), f"adm:rfp:{r}")]
             for r, d in order if d["payable"] > 0][:10]
     return (t("a_ref_panel", invited=invited, pending=fmt_money(tot["pending"]), payable=fmt_money(tot["payable"]),
               paid=fmt_money(tot["paid"]), lines=Raw("\n".join(lines))), kb(*rows, _nav()))
@@ -249,4 +249,4 @@ async def cb_admin_referrals(update: Update, ctx: ContextTypes.DEFAULT_TYPE, uid
     target = _int(p[1])
     amount = payout_referrer(target, uid)
     await safe_send(ctx.bot, target, t("ref_paid_dm", amount=fmt_money(amount)))
-    return await safe_send(ctx.bot, uid, t("a_ref_paid_ok", uid=target, amount=fmt_money(amount)), kb(_nav("adm:ref")))
+    return await safe_send(ctx.bot, uid, t("a_ref_paid_ok", uid=user_ref(uid=target), amount=fmt_money(amount)), kb(_nav("adm:ref")))

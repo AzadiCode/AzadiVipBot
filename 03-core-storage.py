@@ -54,11 +54,13 @@ class MemCol:
         rows = self.find(flt, sort=sort, limit=1)
         return rows[0] if rows else None
 
-    def find(self, flt: dict = None, sort=None, limit: int = 0) -> list:
+    def find(self, flt: dict = None, sort=None, limit: int = 0, skip: int = 0) -> list:
         with self._lock:
             rows = [r for r in self._rows if self._match(r, flt)]
             for field, direction in reversed(_norm_sort(sort)):
                 rows.sort(key=lambda r: (r.get(field) is None, r.get(field)), reverse=(direction < 0))
+            if skip:
+                rows = rows[skip:]
             if limit:
                 rows = rows[:limit]
             return copy.deepcopy(rows)
@@ -161,10 +163,12 @@ class MongoCol:
         rows = self.find(flt, sort=sort, limit=1)
         return rows[0] if rows else None
 
-    def find(self, flt: dict = None, sort=None, limit: int = 0) -> list:
+    def find(self, flt: dict = None, sort=None, limit: int = 0, skip: int = 0) -> list:
         cur = self._c.find(flt or {}, {"_id": 0})
         if sort:
             cur = cur.sort(_norm_sort(sort))
+        if skip:
+            cur = cur.skip(skip)
         if limit:
             cur = cur.limit(limit)
         return list(cur)
