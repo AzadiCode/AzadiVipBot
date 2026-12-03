@@ -698,12 +698,13 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_cancel_sig", "sid": p[1]})
         return await safe_send(bot, uid, t("a_ask_cancel_reason", sid=p[1]), _cancel_kb())
-    if act in ("sct", "sco"):                                         # تأیید نهایی: روشن/خاموش پست کانال، اجرا
+    if act in ("sct", "scm", "sco"):                                         # تأیید نهایی: روشن/خاموش پست کانال، اجرا
         aw = (get_user(uid) or {}).get("awaiting") or {}
         if aw.get("type") != "a_sig_confirm":
             return await show(update, t("a_confirm_expired"), _back())
-        if act == "sct":
-            aw = {**aw, "to_channel": not aw.get("to_channel")}
+        if act in ("sct", "scm"):
+            k = "to_channel" if act == "sct" else "to_members"
+            aw = {**aw, k: not aw.get(k, True)}
             set_awaiting(uid, aw)
             return await show(update, *_confirm_card(aw))
         return await _run_confirmed(update, bot, uid, aw)
@@ -905,8 +906,16 @@ def _confirm_card(aw: dict):
         detail += t("a_cd_photos", ch="دارد" if (on and ph_ch) else "ندارد", mem="دارد" if ph_mem else "ندارد")
     channel = (t("a_confirm_channel_on", text=Raw(channel_event_text(kind, sig, aw.get("price"), note, aw.get("reason") or "")))
                if on else t("a_confirm_channel_off"))
+    mem_on = aw.get("to_members", True)
+    if not mem_on:
+        channel += "\n\n" + t("a_confirm_members_off")
+    elif kind in ("activate", "risk_free", "cancel"):
+        channel += "\n\n" + t("a_confirm_members_on", text=Raw(member_event_text(kind, sig, note, aw.get("reason") or "")))
+    else:
+        channel += "\n\n" + t("a_confirm_members_on_result")
     text = t("a_sig_confirm", action=_CONFIRM_ACTION_FA[kind], sid=sig["sid"], detail=Raw(detail), channel=Raw(channel))
-    rows = [[(BTN["a_chan_on"] if on else BTN["a_chan_off"], "adm:sct")]]
+    rows = [[(BTN["a_chan_on"] if on else BTN["a_chan_off"], "adm:sct")],
+            [(BTN["a_mem_on"] if mem_on else BTN["a_mem_off"], "adm:scm")]]
     if on:
         rows.append([(BTN["a_photo_ch_del"] if ph_ch else BTN["a_photo_ch_add"], "adm:scp:ch")])
     rows.append([(BTN["a_photo_mem_del"] if ph_mem else BTN["a_photo_mem_add"], "adm:scp:mem")])
@@ -927,34 +936,37 @@ async def handle_confirm_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u
 async def _ask_confirm(bot: Bot, uid: int, kind: str, sid: str, price=None, note: str = "", reason: str = ""):
     _precheck_sig_action(kind, sid, price)
     aw = {"type": "a_sig_confirm", "sid": sid, "kind": kind, "price": str(price) if price is not None else None,
-          "note": note, "reason": reason, "to_channel": _CHANNEL_DEFAULT[kind]}
+          "note": note, "reason": reason, "to_channel": _CHANNEL_DEFAULT[kind], "to_members": True}
     set_awaiting(uid, aw)
     await safe_send(bot, uid, *_confirm_card(aw))
 
 async def _run_confirmed(update: Update, bot: Bot, uid: int, aw: dict):
     set_awaiting(uid, None)
     sid, kind, note, ch = aw["sid"], aw["kind"], aw.get("note") or "", bool(aw.get("to_channel"))
-    ph = dict(channel_photo=aw.get("photo_ch") if ch else None, member_photo=aw.get("photo_mem"))
+    mem = bool(aw.get("to_members", True))
+    ph = dict(channel_photo=aw.get("photo_ch") if ch else None, member_photo=aw.get("photo_mem"), to_members=mem)
+    stat = None
     back = kb(_nav(f"adm:sg:{sid}"))
     if kind == "activate":
         sig, uids = mark_activated(sid, uid, note)
-        await notify_activated(bot, sig, uids, note, to_channel=ch, **ph)
+        stat = await notify_activated(bot, sig, uids, note, to_channel=ch, **ph)
         done = t("a_signal_activated_ok", sid=sid, count=len(uids))
     elif kind == "risk_free":
         sig, uids = set_risk_free(sid, uid, note)
-        await notify_risk_free(bot, sig, uids, note, to_channel=ch, **ph)
+        stat = await notify_risk_free(bot, sig, uids, note, to_channel=ch, **ph)
         done = t("a_signal_riskfree_ok", sid=sid, count=len(uids))
     elif kind in ("close", "correct"):
         res = close_signal(sid, aw["price"], "اصلاح نتیجه" if kind == "correct" else "manual", uid,
                            correction=(kind == "correct"), note=note)
-        await notify_results(bot, res, to_channel=ch, **ph)
+        stat = await notify_results(bot, res, to_channel=ch, **ph)
         done = t("a_signal_closed", sid=sid, count=len(res["participations"]))
     else:
         sig, uids = cancel_signal(sid, uid, aw.get("reason") or "")
-        await notify_cancel(bot, sig, uids, to_channel=ch, **ph)
+        stat = await notify_cancel(bot, sig, uids, to_channel=ch, **ph)
         done = t("a_signal_cancelled", sid=sid, count=len(uids))
         back = kb(_nav("adm:sigs"))
-    await show(update, done + "\n" + t("a_chan_sent" if ch else "a_chan_skipped"), back)
+    mline = t("a_mem_skipped") if not mem else t("a_mem_sent", ok=stat[0], bad=stat[1])
+    await show(update, done + "\n" + t("a_chan_sent" if ch else "a_chan_skipped") + "\n" + mline, back)
 
 
 async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):

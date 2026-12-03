@@ -203,48 +203,86 @@ def _admin_note(note: str) -> Raw:
 def _fmt_r(x) -> str:
     return "—" if x is None else f"{float(x):+.1f}R"
 
+def member_event_text(kind: str, sig: dict, note: str = "", reason: str = "") -> str:
+    """متن پیام اعضای مشارکت‌کننده برای لغو/ریسک‌فری/فعال‌شدن (برای پیش‌نمایش و ارسال)."""
+    if kind == "activate":
+        return t("signal_activated_dm", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
+                 entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), note=_admin_note(note))
+    if kind == "risk_free":
+        return t("signal_riskfree_dm", sid=sig["sid"], entry=fmt_price(sig["entry"]), note=_admin_note(note))
+    key = "signal_limit_cancelled_dm" if sig.get("outcome") == "limit_cancelled" else "signal_cancelled_dm"
+    return t(key, sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]], levels=levels_block(sig),
+             reason=reason or sig.get("close_reason") or "—")
+
+async def _send_members(bot: Bot, uids: list, text: str, photo: Optional[str] = None) -> tuple:
+    """ارسال یک متن به همه‌ی اعضا؛ هیچ خطایی بقیه را متوقف نمی‌کند. خروجی: (موفق, ناموفق)."""
+    ok = bad = 0
+    for uid in uids:
+        try:
+            m = await send_card(bot, uid, text, None, photo)
+        except Exception:
+            log.exception(f"ارسال اعلان به {uid}")
+            m = None
+        if m:
+            ok += 1
+        else:
+            bad += 1
+    if bad:
+        log.warning(f"اعلان سیگنال: {ok} موفق، {bad} ناموفق")
+    return ok, bad
+
 async def notify_results(bot: Bot, closed: dict, to_channel: bool = True,
-                         channel_photo: Optional[str] = None, member_photo: Optional[str] = None):
+                         channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
+                         to_members: bool = True):
     sig = closed["signal"]
     pip = D(cfg().get("pip_size") or "0.1")
     if to_channel:
         await channel_send(bot, channel_closed_text(sig, sig.get("close_note") or ""), channel_photo)
+    if not to_members:
+        return (0, 0)
     note = _admin_note(sig.get("close_note") or "")
+    ok = bad = 0
     for p in closed["participations"]:
         r = p["result"]
-        await send_card(bot, p["uid"], t("signal_result_dm", sid=sig["sid"], direction=DIRECTION_FA[p["direction"]],
-                                         outcome=outcome_label(sig), entry=fmt_price(p["entry_ref"]),
-                                         exit_price=fmt_price(r["exit_price"]),
-                                         pips=fmt_pips(to_pips(r["price_move"], pip), signed=True),
-                                         rr=_fmt_r(sig.get("exit_rr")), lot=fmt_lot(p["lot"]),
-                                         net=fmt_pnl(r["net"]), note=note), None, member_photo)
+        try:
+            m = await send_card(bot, p["uid"], t("signal_result_dm", sid=sig["sid"], direction=DIRECTION_FA[p["direction"]],
+                                                 outcome=outcome_label(sig), entry=fmt_price(p["entry_ref"]),
+                                                 exit_price=fmt_price(r["exit_price"]),
+                                                 pips=fmt_pips(to_pips(r["price_move"], pip), signed=True),
+                                                 rr=_fmt_r(sig.get("exit_rr")), lot=fmt_lot(p["lot"]),
+                                                 net=fmt_pnl(r["net"]), note=note), None, member_photo)
+        except Exception:
+            log.exception(f"ارسال نتیجه به {p['uid']}")
+            m = None
+        ok, bad = (ok + 1, bad) if m else (ok, bad + 1)
+    return (ok, bad)
 
 async def notify_cancel(bot: Bot, sig: dict, uids: list, to_channel: bool = True,
-                        channel_photo: Optional[str] = None, member_photo: Optional[str] = None):
+                        channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
+                        to_members: bool = True):
     if to_channel:
         await channel_send(bot, channel_event_text("cancel", sig, reason=sig.get("close_reason") or ""), channel_photo)
-    key = "signal_limit_cancelled_dm" if sig.get("outcome") == "limit_cancelled" else "signal_cancelled_dm"
-    levels = levels_block(sig)
-    for uid in uids:
-        await send_card(bot, uid, t(key, sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]], levels=levels,
-                                    reason=sig.get("close_reason") or "—"), None, member_photo)
+    if not to_members:
+        return (0, 0)
+    return await _send_members(bot, uids, member_event_text("cancel", sig), member_photo)
 
 async def notify_activated(bot: Bot, sig: dict, uids: list, note: str = "", to_channel: bool = False,
-                           channel_photo: Optional[str] = None, member_photo: Optional[str] = None):
+                           channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
+                           to_members: bool = True):
     if to_channel:
         await channel_send(bot, channel_event_text("activate", sig, note=note), channel_photo)
-    for uid in uids:
-        await send_card(bot, uid, t("signal_activated_dm", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
-                                    entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), note=_admin_note(note)),
-                        None, member_photo)
+    if not to_members:
+        return (0, 0)
+    return await _send_members(bot, uids, member_event_text("activate", sig, note=note), member_photo)
 
 async def notify_risk_free(bot: Bot, sig: dict, uids: list, note: str = "", to_channel: bool = False,
-                           channel_photo: Optional[str] = None, member_photo: Optional[str] = None):
+                           channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
+                           to_members: bool = True):
     if to_channel:
         await channel_send(bot, channel_event_text("risk_free", sig, note=note), channel_photo)
-    for uid in uids:
-        await send_card(bot, uid, t("signal_riskfree_dm", sid=sig["sid"], entry=fmt_price(sig["entry"]),
-                                    note=_admin_note(note)), None, member_photo)
+    if not to_members:
+        return (0, 0)
+    return await _send_members(bot, uids, member_event_text("risk_free", sig, note=note), member_photo)
 
 async def notify_settlement(bot: Bot, invoices: list):
     for inv in invoices:
