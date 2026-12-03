@@ -205,13 +205,26 @@ async def refresh_draft(update: Update, bot: Bot, uid: int, s: dict):
             pass
     await send_card(bot, uid, text, markup, photo=s.get("image_file_id"))
 
+def participants_text(sid: str) -> str:
+    """مشارکت‌کنندگان سیگنال؛ مشارکت‌های باطل‌شده (سیگنال لغوشده) هم با برچسب «باطل» نشان داده می‌شوند."""
+    parts = participations_of_signal(sid, include_void=True)
+    def res(x):
+        if x["status"] != "active":
+            return t("a_uday_void")
+        return fmt_pnl(x["result"]["net"]) if x.get("result") else t("archive_open")
+    lines = [t("a_participants_line", uid=user_ref(uid=x["uid"]), lot=fmt_lot(x["lot"]), pct=fmt_pct(x["fee_pct"]),
+               result=res(x)) for x in parts[:60]]
+    return t("a_participants_title", sid=sid, count=len(parts), lines=Raw("\n".join(lines) or "—"))
+
 def panel_signal(sid: str):
     s = need_signal(sid)
     if s["status"] == "draft":
         return draft_card(s)
     count = storage.participations.count({"signal_id": sid, "status": "active"})
+    voided = storage.participations.count({"signal_id": sid, "status": "void"})
     book_closed = bool(s.get("day")) and _book_closed(s["day"])
-    extra = t("a_signal_exit_line", price=fmt_price(s["exit_price"])) if s.get("exit_price") else ""
+    extra = t("a_signal_void_line", void=voided) if voided else ""
+    extra += t("a_signal_exit_line", price=fmt_price(s["exit_price"])) if s.get("exit_price") else ""
     if s.get("outcome"):
         extra += t("a_signal_outcome_line", outcome=outcome_label(s))
         if s.get("exit_pips") is not None:
@@ -241,6 +254,8 @@ def panel_signal(sid: str):
         rows.append([(BTN["a_sig_report"], f"adm:sgr:{sid}"), (BTN["a_parts"], f"adm:sgp:{sid}")])
         if not book_closed:
             rows.append([(BTN["a_correct_sig"], f"adm:sgk:{sid}"), (BTN["a_cancel_sig"], f"adm:sgx:{sid}")])
+    elif s["status"] == "cancelled" and voided:
+        rows.append([(BTN["a_parts"], f"adm:sgp:{sid}")])
     rows.append(_nav("adm:sigs"))
     return text, kb(*rows)
 
@@ -668,11 +683,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await show(update, *panel_signal(p[1]))
     if act == "sgp":
         sid = p[1]
-        parts = participations_of_signal(sid)
-        lines = [t("a_participants_line", uid=user_ref(uid=x["uid"]), lot=fmt_lot(x["lot"]), pct=fmt_pct(x["fee_pct"]),
-                   result=fmt_pnl(x["result"]["net"]) if x.get("result") else t("archive_open")) for x in parts[:60]]
-        return await show(update, t("a_participants_title", sid=sid, count=len(parts), lines=Raw("\n".join(lines) or "—")),
-                          kb(_nav(f"adm:sg:{sid}")))
+        return await show(update, participants_text(sid), kb(_nav(f"adm:sg:{sid}")))
     if act == "sgr":
         return await show(update, signal_report_text(p[1]), kb(_nav(f"adm:sg:{p[1]}")))
     if act in ("sgc", "sgk"):
@@ -1318,10 +1329,7 @@ async def cmd_cancelsignal(update, ctx, uid):
 async def cmd_participants(update, ctx, uid):
     sid = ctx.args[0]
     need_signal(sid)
-    parts = participations_of_signal(sid)
-    lines = [t("a_participants_line", uid=user_ref(uid=p["uid"]), lot=fmt_lot(p["lot"]), pct=fmt_pct(p["fee_pct"]),
-               result=fmt_pnl(p["result"]["net"]) if p.get("result") else t("archive_open")) for p in parts[:60]]
-    await safe_send(ctx.bot, uid, t("a_participants_title", sid=sid, count=len(parts), lines=Raw("\n".join(lines) or "—")))
+    await safe_send(ctx.bot, uid, participants_text(sid))
 
 
 # ══════════════════════════════════════════════════════════════════════

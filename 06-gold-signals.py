@@ -442,8 +442,10 @@ def signals_of_day(day: str) -> list:
     return storage.signals.find({"day": day, "status": {"$in": ["published", "closed", "cancelled"]}},
                                 sort=("published_at", 1))
 
-def participations_of_signal(sid: str) -> list:
-    return storage.participations.find({"signal_id": sid, "status": "active"}, sort=("seq", 1))
+def participations_of_signal(sid: str, include_void: bool = False) -> list:
+    """مشارکت‌های یک سیگنال. include_void=True → مشارکت‌های باطل‌شده (بعد از لغو سیگنال) هم می‌آیند."""
+    flt = {"signal_id": sid} if include_void else {"signal_id": sid, "status": "active"}
+    return storage.participations.find(flt, sort=("seq", 1))
 
 def user_participations(uid: int, limit: int = 15) -> list:
     return storage.participations.find({"uid": uid, "status": "active"}, sort=("seq", -1), limit=limit)

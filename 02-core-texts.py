@@ -1061,6 +1061,7 @@ TEXTS = {
     "a_signal_line": "• {sid}  |  {direction}  |  {status}  |  {count} مشارکت",
     "a_revise_help": "برای اصلاح، دستور زیر رو با شناسه و مقادیر جدید بفرست:\n<code>/revise G261129-01\nsl 2644\ntp 2656 2662\nnote توضیح جدید</code>",
     "a_participants_title": "<b>✦ مشارکت‌کنندگان {sid}</b>  ({count} نفر)\n\n{lines}",
+    "a_signal_void_line": "\n◆ مشارکت باطل‌شده (بعد از لغو سیگنال): {void}",
     "a_participants_line": "• {uid}  |  لات: {lot}  |  کارمزد: {pct}  |  نتیجه: {result}",
     "a_closeday_ok": "✓ {count} سیگنال باز روز {day} با قیمت {price} بسته شد.",
     "a_closeday_none": "برای روز {day} سیگنال بازی وجود نداره.",
