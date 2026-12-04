@@ -814,7 +814,19 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         ok, detail = await publish_to_channel(bot, sig)
         txt = t("a_signal_published", sid=sig["sid"], valid_until=fmt_dt(sig["valid_until"])) if ok else \
               t("a_signal_publish_failed", sid=sig["sid"], detail=detail)
-        return await show(update, txt, kb(_nav(f"adm:sg:{sig['sid']}")))
+        rows = [] if ok else [[("🔁 تلاش دوباره برای پست کانال", f"adm:rpost:{sig['sid']}")]]
+        return await show(update, txt, kb(*rows, _nav(f"adm:sg:{sig['sid']}")))
+    if act == "rpost":                                                # پست دوباره‌ی سیگنالِ منتشرشده‌ای که در کانال نرفته
+        sig = need_signal(p[1])
+        if sig["status"] != "published":
+            raise GoldError("err_bad_state", detail="فقط سیگنال فعال قابل پست دوباره است")
+        if sig.get("channel_message_id"):
+            raise GoldError("err_bad_state", detail="این سیگنال قبلاً در کانال پست شده است")
+        ok, detail = await publish_to_channel(bot, sig)
+        txt = t("a_signal_published", sid=sig["sid"], valid_until=fmt_dt(sig["valid_until"])) if ok else \
+              t("a_signal_publish_failed", sid=sig["sid"], detail=detail)
+        rows = [] if ok else [[("🔁 تلاش دوباره برای پست کانال", f"adm:rpost:{sig['sid']}")]]
+        return await show(update, txt, kb(*rows, _nav(f"adm:sg:{sig['sid']}")))
     if act == "drop":
         discard_draft(p[1], uid)
         return await show(update, t("a_signal_discarded", sid=p[1]), kb(_nav("adm:sigs")))

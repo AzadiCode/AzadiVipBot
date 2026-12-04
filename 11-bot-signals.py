@@ -140,29 +140,40 @@ async def publish_to_channel(bot: Bot, sig: dict):
     photo = sig.get("image_file_id") if sig.get("image_public", True) else None
     if not sig.get("image_file_id"):                   # عکس دستی ندارد ⇒ file_id کارت از آرشیو تلگرام
         variant = "notice" if notice else "full"
-        photo = await media_file_id(
-            bot, signal_media_key(sig, variant),
-            await card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice),
-            caption=f"آرشیو کارت {variant} سیگنال {sig.get('sid')}"
-        )
-    try:
-        msg = None
-        if photo:
-            try:
-                if len(text) <= 1000:
-                    msg = await bot.send_photo(CHANNEL_ID, photo, caption=text, parse_mode=ParseMode.HTML,
-                                               reply_markup=markup)
-                else:
-                    await bot.send_photo(CHANNEL_ID, photo)
-            except TelegramError as e:
-                log.warning(f"عکس سیگنال در کانال ارسال نشد؛ فقط متن می‌رود: {e}")
-        if msg is None:
-            msg = await bot.send_message(CHANNEL_ID, text, parse_mode=ParseMode.HTML, reply_markup=markup)
-        set_channel_message(sig["sid"], msg.message_id)
-        return True, ""
-    except TelegramError as e:
-        log.error(f"انتشار در کانال: {e}")
-        return False, str(e)
+        try:
+            photo = await media_file_id(
+                bot, signal_media_key(sig, variant),
+                await card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice),
+                caption=f"آرشیو کارت {variant} سیگنال {sig.get('sid')}"
+            )
+        except Exception:
+            log.exception("آماده‌سازی کارت سیگنال ناموفق بود؛ پست بدون عکس ارسال می‌شود")
+            photo = None
+    last_err = ""
+    for attempt in range(3):                           # تا ۳ تلاش (قطعی/کندی لحظه‌ای تلگرام)
+        try:
+            msg = None
+            if photo:
+                try:
+                    if len(text) <= 1000:
+                        msg = await bot.send_photo(CHANNEL_ID, photo, caption=text, parse_mode=ParseMode.HTML,
+                                                   reply_markup=markup)
+                    else:
+                        await bot.send_photo(CHANNEL_ID, photo)
+                except TelegramError as e:
+                    log.warning(f"عکس سیگنال در کانال ارسال نشد؛ فقط متن می‌رود: {e}")
+            if msg is None:
+                msg = await bot.send_message(CHANNEL_ID, text, parse_mode=ParseMode.HTML, reply_markup=markup)
+            set_channel_message(sig["sid"], msg.message_id)
+            return True, ""
+        except TelegramError as e:
+            last_err = str(e)
+            log.error(f"انتشار در کانال (تلاش {attempt + 1}/3): {e}")
+            await asyncio.sleep(2)
+        except Exception as e:
+            log.exception("خطای غیرمنتظره در انتشار کانال")
+            return False, f"{type(e).__name__}: {e}"
+    return False, last_err
 
 async def channel_send(bot: Bot, text: str, photo: Optional[str] = None):
     if CHANNEL_ID:

@@ -90,7 +90,10 @@ async def _on_error(update, ctx: ContextTypes.DEFAULT_TYPE):
 
 
 def build_application() -> Application:
-    app = Application.builder().token(BOT_TOKEN).post_init(_post_init).post_shutdown(_post_shutdown).build()
+    from telegram.request import HTTPXRequest
+    req = HTTPXRequest(connect_timeout=20, read_timeout=40, write_timeout=60, pool_timeout=20)   # پیش‌فرض ۵ ثانیه کم است
+    app = (Application.builder().token(BOT_TOKEN).request(req)
+           .post_init(_post_init).post_shutdown(_post_shutdown).build())
     for name, fn in USER_COMMANDS.items():
         app.add_handler(CommandHandler(name, fn))
     for name, (fn, _perm) in ADMIN_COMMANDS.items():

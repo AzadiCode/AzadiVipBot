@@ -26,17 +26,25 @@ async def media_file_id(bot, key: str, image_bytes: bytes, *, caption: str = "ذ
             raise RuntimeError("برای ذخیره file_id باید حداقل یک OWNER_ID تعریف شده باشد")
         msg = await bot.send_photo(chat_id=owners[0], photo=image_bytes, caption=caption)
         photos = getattr(msg, "photo", None) or []
-        if not photos:
-            raise RuntimeError("تلگرام برای تصویر file_id برنگرداند")
-        fid = photos[-1].file_id
-        storage.media_assets.upsert({"key": key}, {
-            "key": key, "file_id": fid, "owner_uid": int(owners[0]),
-            "updated_at": datetime.now(timezone.utc).isoformat()
-        })
         try:
-            await msg.delete()
-        except Exception:
-            log.debug("پاک‌کردن پیام آرشیو تصویر ناموفق بود؛ file_id ذخیره شده است")
+            if not photos:
+                raise RuntimeError("تلگرام برای تصویر file_id برنگرداند")
+            fid = photos[-1].file_id
+            try:
+                storage.media_assets.upsert({"key": key}, {
+                    "key": key, "file_id": fid, "owner_uid": int(owners[0]),
+                    "updated_at": datetime.now(timezone.utc).isoformat()
+                })
+            except Exception:
+                log.exception("ذخیره file_id در دیتابیس ناموفق بود؛ ادامه می‌دهیم")
+        finally:
+            for _try in range(3):                      # پاک‌کردن پیام آرشیو (حتی اگر ذخیره خطا داد)
+                try:
+                    await msg.delete()
+                    break
+                except Exception as e:
+                    log.warning(f"پاک‌کردن پیام آرشیو تصویر ناموفق ({_try + 1}/3): {e}")
+                    await asyncio.sleep(1.5)
         return fid
 
 async def prebuild_signal_media(bot, sig: dict):
