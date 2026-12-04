@@ -97,7 +97,7 @@ def panel_home(uid: int):
         third.append((_badge(BTN["a_invoices"], inv_n), "adm:inv"))
     rows.append(third)
     if owner:
-        rows.append([(BTN["a_referrals"], "adm:ref")])
+        rows.append([(BTN["a_referrals"], "adm:ref"), (BTN["a_broadcast"], "adm:bc")])
     last = [(BTN["a_reports"], "adm:reports")] if owner else []
     last.append((BTN["a_help"], "adm:help"))
     rows.append(last)
@@ -515,6 +515,86 @@ def audit_text(n: int = 15) -> str:
 
 
 # ══════════════════════════════════════════════════════════════════════
+# ارسال همگانی (فقط مالک): همه‌ی کاربران ربات یا فقط اعضای فعال (عضویت تأییدشده)
+# ══════════════════════════════════════════════════════════════════════
+BROADCAST_MAX_CHARS = 3500          # سقف تلگرام ۴۰۹۶ است؛ باقی برای تگ‌های قالب‌بندی
+BROADCAST_DELAY = 0.05              # فاصله‌ی بین ارسال‌ها (≈۲۰ پیام در ثانیه، زیر سقف تلگرام)
+BROADCAST_INLINE = False            # فقط برای تست: ارسال در همان لحظه، نه پس‌زمینه
+_BROADCAST = {"running": False}
+_BG_TASKS = set()
+
+def broadcast_audience(aud: str) -> list:
+    """شناسه‌ی گیرنده‌ها. all = همه‌ی کاربران ربات | active = عضویت تأییدشده (همان «اعضای فعال» داشبورد)."""
+    flt = {"validation": "approved"} if aud == "active" else {}
+    return sorted({u["uid"] for u in storage.users.find(flt) if isinstance(u.get("uid"), int)})
+
+def _bc_label(aud: str) -> str:
+    return t("a_bc_aud_active" if aud == "active" else "a_bc_aud_all")
+
+def panel_broadcast():
+    text = t("a_bc_menu", all=len(broadcast_audience("all")), active=len(broadcast_audience("active")))
+    return text, kb([(BTN["a_bc_all"], "adm:bc:all"), (BTN["a_bc_active"], "adm:bc:active")], _nav())
+
+def _bc_html(msg, plain: str, caption: bool = False) -> str:
+    """متن پیام با قالب‌بندی اصلی تلگرام (بولد، لینک و ...)؛ اگر نبود، متن ساده‌ی ایمن‌شده."""
+    rich = getattr(msg, "caption_html" if caption else "text_html", None)
+    return rich if isinstance(rich, str) and rich else _html.escape(plain or "")
+
+async def _bc_preview(bot: Bot, uid: int, aud: str, body: str, photo: Optional[str] = None):
+    """پیش‌نمایش عینِ پیام + دکمه‌ی تأیید؛ تا تأیید، چیزی برای کسی ارسال نمی‌شود."""
+    uids = broadcast_audience(aud)
+    if not uids:
+        return await safe_send(bot, uid, t("a_bc_empty"), kb(_nav("adm:bc")))
+    set_awaiting(uid, {"type": "a_bcast_confirm", "aud": aud, "text": body, "photo": photo})
+    await safe_send(bot, uid, t("a_bc_preview_head", audience=_bc_label(aud), count=len(uids)))
+    await send_card(bot, uid, body, kb([(BTN["a_bc_run"].format(n=len(uids)), "adm:bcs")], [(BTN["a_cancel"], "adm:cancel")]), photo)
+
+async def handle_broadcast_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, aw: dict):
+    """عکسِ ارسال همگانی (کپشن = متن پیام)."""
+    uid, m = u["uid"], update.message
+    if not can(uid, "*"):
+        return
+    if not getattr(m, "photo", None):
+        set_awaiting(uid, aw)
+        return await safe_send(ctx.bot, uid, t("a_bc_need_content"), _cancel_kb())
+    body = _bc_html(m, getattr(m, "caption", "") or "", caption=True)
+    if len(body) > BROADCAST_MAX_CHARS:
+        set_awaiting(uid, aw)
+        return await safe_send(ctx.bot, uid, t("a_bc_too_long", limit=BROADCAST_MAX_CHARS), _cancel_kb())
+    await _bc_preview(ctx.bot, uid, aw["aud"], body, m.photo[-1].file_id)
+
+async def run_broadcast(bot: Bot, admin_uid: int, aud: str, uids: list, body: str, photo: Optional[str]):
+    """ارسال به همه‌ی گیرنده‌ها؛ خطای یک نفر (بلاک‌کرده و ...) بقیه را متوقف نمی‌کند."""
+    ok = bad = 0
+    try:
+        for uid in uids:
+            try:
+                m = await send_card(bot, uid, body, None, photo)
+            except Exception:
+                log.exception(f"ارسال همگانی به {uid}")
+                m = None
+            ok, bad = (ok + 1, bad) if m else (ok, bad + 1)
+            if BROADCAST_DELAY:
+                await asyncio.sleep(BROADCAST_DELAY)
+    finally:
+        _BROADCAST["running"] = False
+        audit(admin_uid, "broadcast.send", aud, {"total": len(uids), "ok": ok, "bad": bad})
+    await safe_send(bot, admin_uid, t("a_bc_done", audience=_bc_label(aud), ok=ok, bad=bad, total=len(uids)), kb(_nav()))
+
+async def _start_broadcast(bot: Bot, admin_uid: int, aud: str, body: str, photo: Optional[str]) -> int:
+    uids = broadcast_audience(aud)
+    _BROADCAST["running"] = True
+    coro = run_broadcast(bot, admin_uid, aud, uids, body, photo)
+    if BROADCAST_INLINE:
+        await coro
+    else:                                   # در پس‌زمینه تا ربات برای بقیه‌ی کاربرها بی‌پاسخ نماند
+        task = asyncio.create_task(coro, name="broadcast")
+        _BG_TASKS.add(task)
+        task.add_done_callback(_BG_TASKS.discard)
+    return len(uids)
+
+
+# ══════════════════════════════════════════════════════════════════════
 # دکمه‌های پنل
 # ══════════════════════════════════════════════════════════════════════
 # مجوز لازم هر عمل؛ هر چیزی که اینجا نباشد فقط برای مالک است. None = بدون شرط (فقط عضو کادر بودن).
@@ -772,6 +852,27 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         await safe_send(bot, inv["uid"], t("invoice_paid_dm", invoice_id=inv["invoice_id"]))
         return await safe_send(bot, uid, t("a_paid_ok", invoice_id=inv["invoice_id"]), kb(_nav("adm:inv")))
 
+    # ── ارسال همگانی (فقط مالک) ──
+    if act == "bc":
+        if len(p) > 1 and p[1] in ("all", "active"):
+            if not broadcast_audience(p[1]):
+                return await show(update, t("a_bc_empty"), kb(_nav("adm:bc")))
+            set_awaiting(uid, {"type": "a_bcast", "aud": p[1]})
+            return await safe_send(bot, uid, t("a_bc_ask", audience=_bc_label(p[1]), count=len(broadcast_audience(p[1]))),
+                                   _cancel_kb())
+        set_awaiting(uid, None)
+        return await show(update, *panel_broadcast())
+    if act == "bcs":
+        aw = (get_user(uid) or {}).get("awaiting") or {}
+        if aw.get("type") != "a_bcast_confirm":
+            return await show(update, t("a_bc_expired"), _back())
+        if _BROADCAST["running"]:
+            return await safe_send(bot, uid, t("a_bc_busy"), _back())
+        set_awaiting(uid, None)
+        n = len(broadcast_audience(aw["aud"]))
+        await show(update, t("a_bc_started", audience=_bc_label(aw["aud"]), count=n), _back())
+        return await _start_broadcast(bot, uid, aw["aud"], aw.get("text") or "", aw.get("photo"))
+
     # ── معرف‌ها و تسویه‌ی سهم معرف (فایل 15) ──
     if act in ("ref", "rfp"):
         return await cb_admin_referrals(update, ctx, uid, p)
@@ -794,6 +895,8 @@ async def handle_admin_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, 
     uid, bot, typ = u["uid"], ctx.bot, aw["type"]
     if typ == "a_sig_confirm":                    # منتظر دکمه‌ی تأیید (یا عکس)؛ متن آزاد نادیده گرفته می‌شود
         return await safe_send(bot, uid, t("err_photo_expected" if aw.get("await_photo") else "a_confirm_use_buttons"))
+    if typ == "a_bcast_confirm":                  # منتظر دکمه‌ی تأیید ارسال همگانی
+        return await safe_send(bot, uid, t("a_bc_use_buttons"))
     try:
         await _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text)
     except GoldError as e:                       # ورودی نامعتبر: پیام خطا و ماندن در همان مرحله تا اصلاح یا انصراف
@@ -1006,6 +1109,13 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         if len(note) > 400:
             raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
         return await send_draft_card(bot, uid, update_draft(aw["sid"], uid, notes=note))
+    if typ == "a_bcast":
+        body = _bc_html(update.message, text)
+        if not body.strip():
+            raise GoldError("a_bc_need_content")
+        if len(body) > BROADCAST_MAX_CHARS:
+            raise GoldError("a_bc_too_long", limit=BROADCAST_MAX_CHARS)
+        return await _bc_preview(bot, uid, aw["aud"], body)
     if typ in ("a_sig_photo", "a_start_photo", "a_invite_photo"):
         raise GoldError("err_photo_expected")
     if typ == "a_sig_event":

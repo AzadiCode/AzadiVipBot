@@ -2283,6 +2283,137 @@ class ReferralBot(BotBase):
         self.assertIn(self.gp.t("no_permission"), self.bot.texts(REVIEWER))
 
 # ══════════════════════════════════════════════════════════════════
+# ارسال همگانی (پنل مدیریت): همه‌ی کاربران یا فقط اعضای فعال
+# ══════════════════════════════════════════════════════════════════
+class Broadcast(BotBase):
+    def setUp(self):
+        super().setUp()
+        gp = self.gp
+        gp.BROADCAST_DELAY, gp.BROADCAST_INLINE = 0, True                  # بدون تأخیر و بدون پس‌زمینه
+        self.addCleanup(lambda: (setattr(gp, "BROADCAST_DELAY", 0.05), setattr(gp, "BROADCAST_INLINE", False)))
+        gp._BROADCAST["running"] = False
+        self.register_member(7); self.click(OWNER, "adm:ap:7")           # عضو فعال
+        self.cmd(gp.cmd_start, 8, "/start")                                # فقط استارت‌زده (فعال نیست)
+        self.register_member(9)                                            # در انتظار تأیید (فعال نیست)
+        self.bot.sent.clear(); self.bot.markups.clear(); self.bot.photos.clear()
+
+    def callbacks(self, markup):
+        rows = getattr(markup, "inline_keyboard", None)
+        if rows is None:
+            self.skipTest("python-telegram-bot نصب نیست")
+        return [b.callback_data for row in rows for b in row]
+
+    def photo_update(self, uid, file_id="PH", caption="کپشن"):
+        msg = NS(text=None, caption=caption, photo=[NS(file_id="small"), NS(file_id=file_id)], document=None,
+                 video=None, video_note=None)
+        return NS(effective_user=NS(id=uid, username=f"u{uid}", full_name=f"عضو {uid}"),
+                  effective_chat=NS(id=uid, type="private"), message=msg, callback_query=None, get_bot=lambda: self.bot)
+
+    def start_flow(self, aud, text="سلام به همه"):
+        self.click(OWNER, f"adm:bc:{aud}")
+        self.say(OWNER, text)
+
+    def test_audience_active_is_approved_only_all_is_everyone(self):
+        gp = self.gp
+        active, everyone = gp.broadcast_audience("active"), gp.broadcast_audience("all")
+        self.assertEqual(active, [7])
+        self.assertTrue({7, 8, 9, OWNER} <= set(everyone))
+
+    def test_owner_sees_button_reviewer_does_not(self):
+        self.click(OWNER, "adm:menu")
+        self.assertIn("adm:bc", self.callbacks(self.bot.markups[-1]))
+        self.click(REVIEWER, "adm:menu")
+        self.assertNotIn("adm:bc", self.callbacks(self.bot.markups[-1]))
+        self.click(REVIEWER, "adm:bc")
+        self.assertIn(self.gp.t("no_permission"), self.bot.texts(REVIEWER))
+
+    def test_menu_has_two_options_with_counts(self):
+        gp = self.gp
+        self.click(OWNER, "adm:bc")
+        self.assertEqual(self.callbacks(self.bot.markups[-1])[:2], ["adm:bc:all", "adm:bc:active"])
+        self.assertEqual(self.bot.texts(OWNER)[-1], gp.t("a_bc_menu", all=len(gp.broadcast_audience("all")), active=1))
+
+    def test_active_only_reaches_active_members_after_confirm(self):
+        gp = self.gp
+        self.start_flow("active")
+        self.assertIn("سلام به همه", self.bot.texts(OWNER))                 # پیش‌نمایش
+        self.assertIn("adm:bcs", self.callbacks(self.bot.markups[-1]))
+        self.assertEqual(self.bot.texts(7), [])                               # تا تأیید، چیزی ارسال نمی‌شود
+        self.click(OWNER, "adm:bcs")
+        self.assertEqual(self.bot.texts(7), ["سلام به همه"])
+        self.assertEqual(self.bot.texts(8), []); self.assertEqual(self.bot.texts(9), [])
+        self.assertIn(gp.t("a_bc_done", audience=gp.t("a_bc_aud_active"), ok=1, bad=0, total=1), self.bot.texts(OWNER))
+        self.assertEqual(gp.storage.audit.find({"action": "broadcast.send"})[0]["data"]["ok"], 1)
+
+    def test_all_reaches_everyone(self):
+        gp = self.gp
+        self.start_flow("all", "اطلاعیه مهم")
+        self.click(OWNER, "adm:bcs")
+        for uid in (7, 8, 9):
+            self.assertEqual(self.bot.texts(uid), ["اطلاعیه مهم"])
+        self.assertFalse(gp._BROADCAST["running"])
+
+    def test_photo_with_caption(self):
+        self.click(OWNER, "adm:bc:active")
+        run(self.gp.on_other_media(self.photo_update(OWNER), self.ctx()))
+        self.click(OWNER, "adm:bcs")
+        self.assertIn((7, "PH"), self.bot.photos)
+        self.assertIn(("photo", 7, "کپشن"), self.bot.sent)
+
+    def test_admin_text_is_escaped_when_no_rich_entities(self):
+        self.start_flow("active", "<b>x</b> & y")
+        self.click(OWNER, "adm:bcs")
+        self.assertEqual(self.bot.texts(7), ["&lt;b&gt;x&lt;/b&gt; &amp; y"])
+
+    def test_cancel_before_confirm_sends_nothing(self):
+        gp = self.gp
+        self.start_flow("all")
+        self.click(OWNER, "adm:cancel")
+        self.click(OWNER, "adm:bcs")
+        self.assertIn(gp.t("a_bc_expired"), self.bot.texts(OWNER))
+        for uid in (7, 8, 9):
+            self.assertEqual(self.bot.texts(uid), [])
+
+    def test_too_long_message_is_rejected_and_waits_for_a_new_one(self):
+        gp = self.gp
+        self.click(OWNER, "adm:bc:active")
+        self.say(OWNER, "ا" * (gp.BROADCAST_MAX_CHARS + 1))
+        self.assertIn(gp.t("a_bc_too_long", limit=gp.BROADCAST_MAX_CHARS), self.bot.texts(OWNER))
+        self.assertEqual(gp.get_user(OWNER)["awaiting"]["type"], "a_bcast")
+        self.say(OWNER, "کوتاه")
+        self.assertEqual(gp.get_user(OWNER)["awaiting"]["type"], "a_bcast_confirm")
+
+    def test_blocked_user_does_not_stop_the_rest(self):
+        gp = self.gp
+        orig = self.bot.send_message
+
+        async def flaky(chat_id, *a, **k):
+            if chat_id == 8:
+                raise gp.Forbidden("bot was blocked by the user")
+            return await orig(chat_id, *a, **k)
+        self.bot.send_message = flaky
+        self.start_flow("all")
+        self.click(OWNER, "adm:bcs")
+        self.assertEqual(self.bot.texts(7), ["سلام به همه"]); self.assertEqual(self.bot.texts(9), ["سلام به همه"])
+        done = [m for m in self.bot.texts(OWNER) if m.startswith(gp.t("a_bc_done", audience="", ok=0, bad=0, total=0)[:20])]
+        self.assertTrue(done and "ناموفق: 1" in done[-1])
+
+    def test_second_broadcast_waits_while_one_is_running(self):
+        gp = self.gp
+        self.start_flow("active")
+        gp._BROADCAST["running"] = True
+        self.click(OWNER, "adm:bcs")
+        self.assertIn(gp.t("a_bc_busy"), self.bot.texts(OWNER))
+        self.assertEqual(self.bot.texts(7), [])
+
+    def test_text_while_waiting_for_confirm_asks_to_use_buttons(self):
+        self.start_flow("active")
+        self.say(OWNER, "یه چیز دیگه")
+        self.assertIn(self.gp.t("a_bc_use_buttons"), self.bot.texts(OWNER))
+        self.assertEqual(self.bot.texts(7), [])
+
+
+# ══════════════════════════════════════════════════════════════════
 # کارت گرافیکی سیگنال (16-signal-card)
 # ══════════════════════════════════════════════════════════════════
 class SignalCard(BotBase):

@@ -423,6 +423,8 @@ async def on_other_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         return await handle_signal_photo(update, ctx, u, u["awaiting"])
     if u.get("awaiting") and u["awaiting"].get("type") == "a_sig_confirm" and u["awaiting"].get("await_photo"):
         return await handle_confirm_photo(update, ctx, u, u["awaiting"])
+    if u.get("awaiting") and u["awaiting"].get("type") == "a_bcast":
+        return await handle_broadcast_photo(update, ctx, u, u["awaiting"])
     if u.get("awaiting") and u["awaiting"].get("type") == "a_start_photo":
         return await handle_start_photo(update, ctx, u)
     if u.get("awaiting") and u["awaiting"].get("type") == "a_invite_photo":
