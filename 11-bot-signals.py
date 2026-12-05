@@ -78,7 +78,7 @@ async def handle_signal_click(update: Update, ctx: ContextTypes.DEFAULT_TYPE, si
         sig = get_signal(sid) or {}
         await send_card(bot, chat, signal_detail_text(res["snapshot"], res["participation"]),
                         kb([(BTN["invoice"], "m:inv"), (BTN["archive"], "m:arch")], menu_button()),
-                        photo=(sig.get("image_file_id") or await media_file_id(bot, signal_media_key(res["snapshot"], "full"), await card_for(res["snapshot"], with_prices=True), caption=f"آرشیو کارت کامل سیگنال {sid}")))
+                        photo=(sig.get("image_file_id") or await media_file_id(bot, signal_media_key(res["snapshot"], "full"), lambda: card_for(res["snapshot"], with_prices=True), caption=f"آرشیو کارت کامل سیگنال {sid}")))
         return
 
     simple = {
@@ -143,7 +143,7 @@ async def publish_to_channel(bot: Bot, sig: dict):
         try:
             photo = await media_file_id(
                 bot, signal_media_key(sig, variant),
-                await card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice),
+                lambda: card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice),
                 caption=f"آرشیو کارت {variant} سیگنال {sig.get('sid')}"
             )
         except Exception:
@@ -165,6 +165,7 @@ async def publish_to_channel(bot: Bot, sig: dict):
             if msg is None:
                 msg = await bot.send_message(CHANNEL_ID, text, parse_mode=ParseMode.HTML, reply_markup=markup)
             set_channel_message(sig["sid"], msg.message_id)
+            asyncio.create_task(prebuild_signal_media(bot, sig))   # کارت کامل از قبل آماده می‌شود تا کلیک اعضا سریع باشد
             return True, ""
         except TelegramError as e:
             last_err = str(e)

@@ -4,13 +4,13 @@ _MEDIA_UPLOAD_LOCKS = {}
 _MEDIA_UPLOAD_SEM = None
 
 def signal_media_key(sig: dict, variant: str) -> str:
-    payload = {k: sig.get(k) for k in ("sid", "version", "direction", "entry", "entry_low", "entry_high", "sl", "tps", "valid_until", "published_at", "notes", "status")}
+    payload = {k: sig.get(k) for k in ("sid", "version", "direction", "entry", "entry_low", "entry_high", "sl", "tps", "valid_until", "published_at", "notes")}
     payload["variant"] = variant
     payload["card_settings"] = {k: cfg().get(k) for k in ("card_lang", "card_logo", "card_watermark", "card_frame", "card_footer", "channel_post_mode", "channel_show_levels")}
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
     return "signal:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
-async def media_file_id(bot, key: str, image_bytes: bytes, *, caption: str = "ذخیره خودکار رسانه"):
+async def media_file_id(bot, key: str, image_bytes, *, caption: str = "ذخیره خودکار رسانه"):
     """تصویر را فقط در صورت نبود نسخه‌ی معتبر به پیوی مالک می‌فرستد و file_id را ذخیره می‌کند."""
     key = str(key)
     row = storage.media_assets.get({"key": key})
@@ -21,6 +21,10 @@ async def media_file_id(bot, key: str, image_bytes: bytes, *, caption: str = "ذ
         row = storage.media_assets.get({"key": key})
         if row and row.get("file_id"):
             return row["file_id"]
+        if callable(image_bytes):                     # کارت فقط وقتی ساخته می‌شود که در کش نباشد
+            image_bytes = await image_bytes()
+        if not image_bytes:
+            return None
         owners = sorted(OWNER_IDS)
         if not owners:
             raise RuntimeError("برای ذخیره file_id باید حداقل یک OWNER_ID تعریف شده باشد")
@@ -53,15 +57,13 @@ async def prebuild_signal_media(bot, sig: dict):
     if not sid:
         return
     try:
-        full = await card_for(sig, with_prices=True)
-        await media_file_id(bot, signal_media_key(sig, "full"), full, caption=f"آرشیو کارت کامل سیگنال {sid}")
-        notice = await card_for(sig, with_prices=False, notice=True)
-        await media_file_id(bot, signal_media_key(sig, "notice"), notice, caption=f"آرشیو کارت اطلاعیه سیگنال {sid}")
+        await media_file_id(bot, signal_media_key(sig, "full"), lambda: card_for(sig, with_prices=True), caption=f"آرشیو کارت کامل سیگنال {sid}")
+        await media_file_id(bot, signal_media_key(sig, "notice"), lambda: card_for(sig, with_prices=False, notice=True), caption=f"آرشیو کارت اطلاعیه سیگنال {sid}")
     except Exception:
         log.exception("پیش‌ساخت رسانه سیگنال %s ناموفق بود", sid)
 
 async def warmup_generated_media(bot):
     """در شروع ربات، کارت‌های سیگنال موجود را در پس‌زمینه به آرشیو تلگرام منتقل می‌کند."""
-    for sig in storage.signals.find({}):
+    for sig in storage.signals.find({"status": "published", "valid_until": {"$gt": now_iso()}}):   # فقط سیگنال‌های فعال
         await prebuild_signal_media(bot, sig)
         await asyncio.sleep(0.1)
