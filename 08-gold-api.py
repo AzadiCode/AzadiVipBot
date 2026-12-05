@@ -173,6 +173,7 @@ def api_signal(sid: str):
 @api.post("/api/signals/<sid>/publish")
 @api_route
 def api_signal_publish(sid: str):
+    run_on_bot(refresh_price(sid))                       # قیمت لحظه‌ی انتشار
     sig = publish_signal(sid, API_ACTOR)
     res = run_on_bot(publish_to_channel(bot_instance, sig))
     ok, detail = res if res is not None else (False, "ربات آماده نیست")

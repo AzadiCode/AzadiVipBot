@@ -26,7 +26,7 @@ def t(key: str, /, **kw) -> str:
     if key == "rules" and "fee_tiers" not in kw:            # نرخ‌ها همیشه مطابق تنظیمات فعلی نمایش داده می‌شوند
         kw["fee_tiers"] = Raw(fee_tiers_text())
     try:
-        return _latin_digits(tpl.format(**{k: _esc(v) for k, v in kw.items()}))
+        return _latin_digits(tpl.format(**{k: _esc(jalali_str(v)) for k, v in kw.items()}))   # تاریخ‌ها شمسی
     except (KeyError, IndexError) as e:
         log.error(f"پارامتر متن {key} ناقص است: {e}")
         return TEXTS["err_generic"]
@@ -138,6 +138,8 @@ BTN = {
     "a_img_pub_off": "عکس در کانال: خیر",
     "a_set_valid": "مهلت دریافت: {minutes} دقیقه",
     "a_set_note": "توضیح",
+    "a_price_edit": "ویرایش قیمت",
+    "a_price_refresh": "قیمت تازه",
     "a_preview": "پیش‌نمایش کامل",
     "a_close_sig": "بستن با قیمت خروج",
     "a_correct_sig": "اصلاح نتیجه",
@@ -567,7 +569,7 @@ TEXTS = {
     ),
     "signal_not_found": "! سیگنال پیدا نشد. از دکمه‌ی همون اعلان در کانال وارد ربات شو.",
     "signal_detail": (
-        "<b>✦ سیگنال اختصاصی {sid}</b>{version}\n"
+        "{price_line}<b>✦ سیگنال اختصاصی {sid}</b>{version}\n"
         "{badge}\n"
         "\n"
         "<b>XAUUSD  |  {direction}</b>\n"
@@ -1056,6 +1058,12 @@ TEXTS = {
     "a_queue_item": "{name}  |  {kind}",
     "a_kind_initial": "عضو جدید",
     "a_kind_recheck": "بررسی مجدد",
+    "sig_price_line": "◆ <b>قیمت طلا هنگام انتشار:</b> {price}  |  {at}",
+    "a_price_line": "\n\n◆ <b>قیمت لحظه‌ی انتشار:</b> {price}  |  {at}{src}\nبا تردینگ‌ویو یا بروکرت چک کن؛ اگه تفاوت داشت «ویرایش قیمت» رو بزن.",
+    "a_price_none": "\n\n! قیمت طلا دریافت نشد؛ اگه همین‌طور منتشر کنی، قیمتی نشون داده نمی‌شه. می‌تونی «ویرایش قیمت» رو بزنی و دستی وارد کنی.",
+    "a_price_src_auto": "  (خودکار — {src})",
+    "a_price_src_manual": "  (دستی)",
+    "a_ask_sig_price": "قیمت لحظه‌ای طلا رو بفرست (مثلاً <code>4205.30</code>).\nهمین قیمت با زمان انتشار، خط اول پیام سیگنال اعضا نشون داده می‌شه.",
     "a_signal_draft": "<b>✦ پیش‌نویس سیگنال {sid}</b>\n\n{body}\n\nهمه‌چیز درسته؟ می‌تونی عکس یا توضیح اضافه کنی، بعد منتشر کن.",
     "a_signal_published": "✓ سیگنال {sid} در کانال منتشر شد.\nاعتبار تا: {valid_until}",
     "a_signal_publish_failed": "! سیگنال {sid} ثبت شد، اما ارسال به کانال انجام نشد.\nجزئیات خطا: {detail}",

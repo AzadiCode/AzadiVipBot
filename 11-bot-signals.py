@@ -46,7 +46,7 @@ def signal_detail_text(snap: dict, p: dict) -> str:
     unit = D(p["contract_size"]) * D(p["lot"])
     risk_usd = abs(D(snap["entry"]) - D(snap["sl"])) * unit
     reward_usd = abs(D(snap["tps"][-1]) - D(snap["entry"])) * unit
-    return t("signal_detail", sid=snap["sid"], version=_version_tag(snap), badge=t("badge_participated"),
+    return t("signal_detail", price_line=member_price_line(snap), sid=snap["sid"], version=_version_tag(snap), badge=t("badge_participated"),
              direction=DIRECTION_FA[snap["direction"]], levels=levels_block(snap), rr=fmt_rr(m["rr_last"]),
              lot=fmt_lot(p["lot"]), risk_usd=fmt_money(risk_usd), reward_usd=fmt_money(reward_usd),
              notes=_notes_block(snap), pid=p["pid"])

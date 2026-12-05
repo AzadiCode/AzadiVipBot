@@ -106,7 +106,7 @@ def need_signal(sid: str) -> dict:
 
 def _snapshot(sig: dict) -> dict:
     keys = ("sid", "version", "symbol", "direction", "entry_low", "entry_high", "entry",
-            "sl", "tps", "notes", "valid_until", "published_at")
+            "sl", "tps", "notes", "valid_until", "published_at", "pub_price", "pub_price_at")
     return {k: sig.get(k) for k in keys}
 
 def create_signal(actor: int, data: dict) -> dict:

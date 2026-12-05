@@ -125,7 +125,7 @@ def fmt_dt(value) -> str:
     if not value:
         return "—"
     dt = parse_iso(value) if isinstance(value, str) else value
-    return dt.astimezone(ZoneInfo(cfg()["timezone"])).strftime("%Y-%m-%d %H:%M")
+    return jalali_str(dt.astimezone(ZoneInfo(cfg()["timezone"])).strftime("%Y-%m-%d %H:%M"))   # تاریخ شمسی
 
 def fmt_time(value) -> str:
     """فقط ساعت و دقیقه به وقت منطقه‌ی زمانی تنظیم‌شده (برای پست کانال)."""

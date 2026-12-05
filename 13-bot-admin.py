@@ -169,14 +169,16 @@ def draft_rows(s: dict) -> list:
     else:
         rows.append([(BTN["a_img_add"], f"adm:sgi:{sid}")])
     rows.append([(BTN["a_set_valid"].format(minutes=s["valid_min"]), f"adm:sgv:{sid}"), (BTN["a_set_note"], f"adm:sgn:{sid}")])
+    rows.append([(BTN["a_price_edit"], f"adm:sgpr:{sid}"), (BTN["a_price_refresh"], f"adm:sgpf:{sid}")])
     rows.append([(BTN["a_publish"], f"adm:pub:{sid}"), (BTN["a_discard"], f"adm:drop:{sid}")])
     return rows
 
 def draft_card(s: dict):
-    return t("a_signal_draft", sid=s["sid"], body=signal_body(s)), kb(*draft_rows(s), _nav("adm:sigs"))
+    return t("a_signal_draft", sid=s["sid"], body=Raw(str(signal_body(s)) + str(admin_price_line(s)))), kb(*draft_rows(s), _nav("adm:sigs"))
 
 async def send_draft_card(bot: Bot, uid: int, s: dict):
     """پیش‌نمایش پیش‌نویس (با عکس، اگر دارد) همراه دکمه‌های ویرایش و انتشار."""
+    await refresh_price(s["sid"])                                  # قیمت لحظه‌ای را همین الان می‌گیرد و نشان می‌دهد
     text, markup = draft_card(need_signal(s["sid"]))
     await send_card(bot, uid, text, markup, photo=s.get("image_file_id"))
 
@@ -758,6 +760,14 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
                     "sgn": ("a_sig_note", "a_ask_sig_note")}[act]
         set_awaiting(uid, {"type": typ, "sid": p[1]})
         return await safe_send(bot, uid, t(ask), _cancel_kb())
+    if act == "sgpr":                                                # ویرایش دستی قیمت
+        need_signal(p[1])
+        set_awaiting(uid, {"type": "a_sig_price", "sid": p[1]})
+        return await safe_send(bot, uid, t("a_ask_sig_price"), _cancel_kb())
+    if act == "sgpf":                                                # برگشت به قیمت خودکار تازه
+        set_draft_price(p[1], uid, None)
+        await refresh_price(p[1])
+        return await refresh_draft(update, bot, uid, need_signal(p[1]))
     if act == "sgir":
         return await refresh_draft(update, bot, uid, update_draft(p[1], uid, clear_image=True))
     if act == "sgt":
@@ -810,6 +820,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         set_awaiting(uid, aw)
         return await show(update, *_confirm_card(aw))
     if act == "pub":
+        await refresh_price(p[1])                                    # قیمت لحظه‌ی انتشار (مگر دستی باشد)
         sig = publish_signal(p[1], uid)
         ok, detail = await publish_to_channel(bot, sig)
         txt = t("a_signal_published", sid=sig["sid"], valid_until=fmt_dt(sig["valid_until"])) if ok else \
@@ -1116,6 +1127,11 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
     if typ == "a_sig_valid":
         ch = parse_signal_text(f"valid {text}", partial=True)
         return await send_draft_card(bot, uid, update_draft(aw["sid"], uid, valid_min=ch["valid_min"]))
+    if typ == "a_sig_price":
+        price = norm_number(text)
+        if price is None:
+            raise GoldError("err_signal_format", detail="قیمت معتبر نیست؛ فقط عدد بفرست")
+        return await send_draft_card(bot, uid, set_draft_price(aw["sid"], uid, price))
     if typ == "a_sig_note":
         note = "" if text.strip() == "0" else text.strip()
         if len(note) > 400:
