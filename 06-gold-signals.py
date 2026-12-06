@@ -13,7 +13,48 @@ _KEYS = {
     "valid": "valid", "اعتبار": "valid",
     "note": "note", "notes": "note", "توضیح": "note", "توضیحات": "note",
     "dir": "dir", "direction": "dir", "جهت": "dir",
+    "symbol": "symbol", "sym": "symbol", "نماد": "symbol",
 }
+
+
+# ══════════════════════════════════════════════════════════════════════
+# نماد (طلا / بیت‌کوین): همه‌چیز یکی است؛ فقط پیپ، قرارداد و حجم عضو فرق می‌کند
+# ══════════════════════════════════════════════════════════════════════
+def sym_of(x) -> str:
+    """نماد یک سیگنال/اسنپ‌شات/متن؛ پیش‌فرض XAUUSD (سیگنال‌های قدیمی نماد ندارند)."""
+    return (x.get("symbol") if isinstance(x, dict) else x) or "XAUUSD"
+
+def is_btc(x) -> bool:
+    return sym_of(x) == "BTCUSD"
+
+def pip_for(x) -> Decimal:
+    """اندازه‌ی پیپ نماد (تنظیمات pip_size برای طلا، btc_pip_size برای بیت‌کوین)."""
+    key, default = ("btc_pip_size", "1") if is_btc(x) else ("pip_size", "0.1")
+    pip = D(cfg().get(key) or default)
+    return pip if pip > 0 else D(default)
+
+def member_lot_for(sig: dict, base_lot) -> float:
+    """
+    حجم این عضو برای این سیگنال. طلا: همان لات ثابت عضو.
+    بیت‌کوین (با btc_auto_lot روشن): طوری که ضرر رسیدن به حد ضرر ≈ ضرر یک سیگنال طلا با همان لات عضو
+    و حد ضرر مبنا (btc_ref_gold_stop). مثال: لات طلا 0.02 و حد ضرر مبنا 10$ ⇒ ریسک 20$؛ حد ضرر 500$ در BTC ⇒ حجم 0.04.
+    """
+    if not is_btc(sig):
+        return float(base_lot)
+    s = cfg()
+    if not s.get("btc_auto_lot", True):
+        return float(base_lot)
+    return float(btc_equivalent_lot(
+        base_lot, sig["entry"], sig["sl"], gold_contract=s["contract_size"], gold_stop_usd=s["btc_ref_gold_stop"],
+        btc_contract=s["btc_contract_size"], step=s["btc_lot_step"], lot_min=s["btc_lot_min"], lot_max=s["btc_lot_max"]))
+
+def contract_for(sig: dict):
+    s = cfg()
+    return s["btc_contract_size"] if is_btc(sig) else s["contract_size"]
+
+def cost_per_lot_for(sig: dict):
+    s = cfg()
+    return s["btc_ref_cost_per_lot"] if is_btc(sig) else s["ref_cost_per_lot"]
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -29,12 +70,20 @@ def parse_signal_text(text: str, partial: bool = False) -> dict:
         buy 2650.5                        buy  /  entry: 2650-2652  /  tp1: 2655 + tp2: 2660
         sl 2645                           valid 90  یا  valid 1.5h   |   note توضیح
         tp 2655 2660
+    خط اول اختیاری: btc (بیت‌کوین) یا xau (طلا؛ اگر ننویسید همین حساب می‌شود).
     """
     out = {}
     for raw in (text or "").splitlines():
         line = raw.strip()
         if not line:
             continue
+        w0 = line.split(None, 1)
+        sym0 = symbol_from_text(w0[0]) if w0 and ":" not in w0[0] and "：" not in w0[0] else None
+        if sym0:                                          # خط نماد: «btc» یا «xau» (یا «btc buy 97000» در یک خط)
+            out["symbol"] = sym0
+            if len(w0) == 1:
+                continue
+            line = w0[1].strip()
         if line.lower() in _DIRS:
             out["direction"] = _DIRS[line.lower()]
             continue
@@ -55,6 +104,12 @@ def parse_signal_text(text: str, partial: bool = False) -> dict:
             raise GoldError("err_signal_format", detail=f"کلید ناشناخته: {m.group(1)}")
         val = m.group(2).strip()
         nums = _nums_of(val)
+        if key == "symbol":
+            sym = symbol_from_text(val)
+            if not sym:
+                raise GoldError("err_signal_format", detail="نماد باید btc یا xau باشد")
+            out["symbol"] = sym
+            continue
         if key == "dir":
             d = _DIRS.get(val.lower())
             if not d:
@@ -110,14 +165,23 @@ def _snapshot(sig: dict) -> dict:
     return {k: sig.get(k) for k in keys}
 
 def create_signal(actor: int, data: dict) -> dict:
+    symbol = data.get("symbol") or "XAUUSD"
+    if symbol not in SYMBOLS:
+        raise GoldError("err_signal_format", detail="نماد باید btc یا xau باشد")
     _check_levels(data["direction"], data["entry_low"], data["entry_high"], data["sl"], data["tps"])
+    ref = entry_ref(data["entry_low"], data["entry_high"])          # نگهبان اشتباه رایج: فراموشی خط نماد
+    if symbol == "XAUUSD" and ref > GOLD_MAX_ENTRY:
+        raise GoldError("err_signal_format", detail="قیمت ورود برای طلا خیلی بزرگ است؛ اگر سیگنال بیت‌کوین است خط اول را btc بنویسید")
+    if symbol == "BTCUSD" and ref < BTC_MIN_ENTRY:
+        raise GoldError("err_signal_format", detail="قیمت ورود برای بیت‌کوین خیلی کوچک است؛ اگر سیگنال طلاست خط اول را xau بنویسید")
     today = trading_day()
+    prefix = SYMBOLS[symbol]["prefix"]
     with storage.lock:
         n = storage.signals.count({"created_day": today}) + 1
         while True:
-            sid = f"G{today.replace('-', '')[2:]}-{n:02d}"
+            sid = f"{prefix}{today.replace('-', '')[2:]}-{n:02d}"
             doc = {
-                "sid": sid, "symbol": "XAUUSD", "direction": data["direction"],
+                "sid": sid, "symbol": symbol, "direction": data["direction"],
                 "entry_low": float(data["entry_low"]), "entry_high": float(data["entry_high"]),
                 "entry": float(entry_ref(data["entry_low"], data["entry_high"])),
                 "sl": float(data["sl"]), "tps": [float(x) for x in data["tps"]],
@@ -166,10 +230,7 @@ def draft_signals() -> list:
 
 def metrics_of(snap: dict) -> dict:
     """پیپ و ریوارد سیگنال (یا نسخه‌ی ثبت‌شده‌ی آن) با اندازه‌ی پیپِ تنظیمات."""
-    pip = D(cfg().get("pip_size") or "0.1")
-    if pip <= 0:
-        pip = D("0.1")
-    return signal_metrics(snap["direction"], snap["entry"], snap["sl"], snap["tps"], pip)
+    return signal_metrics(snap["direction"], snap["entry"], snap["sl"], snap["tps"], pip_for(snap))
 
 def discard_draft(sid: str, actor: int):
     s = need_signal(sid)
@@ -212,6 +273,7 @@ def revise_signal(sid: str, actor: int, text: str):
         raise GoldError("err_bad_state", detail="فقط سیگنال فعال قابل اصلاح است")
     ch = parse_signal_text(text, partial=True)
     ch.pop("direction", None)                         # تغییر جهت مجاز نیست
+    ch.pop("symbol", None)                            # تغییر نماد هم مجاز نیست
     entry_low = float(ch.get("entry_low", sig["entry_low"]))
     entry_high = float(ch.get("entry_high", sig["entry_high"]))
     sl = float(ch.get("sl", sig["sl"]))
@@ -248,9 +310,7 @@ def classify_outcome(sig: dict, px) -> dict:
     entry, sl, px = D(sig["entry"]), D(sig["sl"]), D(str(px))
     sign = D(1) if sig["direction"] == "BUY" else D(-1)
     move = (px - entry) * sign
-    pip = D(cfg().get("pip_size") or "0.1")
-    if pip <= 0:
-        pip = D("0.1")
+    pip = pip_for(sig)
     risk = abs(entry - sl)
     hit_tp = next((i for i, tp in enumerate(sig["tps"], 1) if abs(D(str(tp)) - px) <= tol), None)
     if abs(px - entry) <= tol:
@@ -393,6 +453,7 @@ def participate(uid: int, sid: str) -> dict:
 
     u = profile_for_day(u, sig["day"])
     s = cfg()
+    lot = member_lot_for(sig, u["lot"])               # طلا: لات ثابت عضو | بیت‌کوین: حجم هم‌ریسک با طلا
     with _ledger_lock:
         for _attempt in range(6):
             dup = storage.participations.get({"uid": uid, "signal_id": sid})
@@ -404,11 +465,12 @@ def participate(uid: int, sid: str) -> dict:
                 "prev_hash": last["hash"] if last else "GENESIS",
                 "pid": new_id("P", 10), "uid": uid, "signal_id": sid, "signal_version": sig["version"],
                 "day": sig["day"], "clicked_at": now_iso(), "entry_ref": sig["entry"], "direction": sig["direction"],
-                "lot": u["lot"], "fee_pct": u["fee_pct"],
-                "contract_size": s["contract_size"], "cost_per_lot": s["ref_cost_per_lot"],
+                "lot": lot, "fee_pct": u["fee_pct"],
+                "contract_size": contract_for(sig), "cost_per_lot": cost_per_lot_for(sig),
             }
             row["hash"] = _ledger_hash(row)
-            row.update(status="active", result=None, settle_status="open", invoice_id=None)
+            row.update(status="active", result=None, settle_status="open", invoice_id=None,
+                       symbol=sym_of(sig), base_lot=u["lot"])      # base_lot: لات ثابت خود عضو (مبنای کارمزد؛ در هش نیست)
             try:
                 storage.participations.insert(row)
                 break

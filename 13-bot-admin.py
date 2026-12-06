@@ -155,7 +155,7 @@ def signal_body(s: dict) -> Raw:
         valid = t("a_valid_live", until=fmt_dt(s["valid_until"]))
     image = t("a_image_none") if not s.get("image_file_id") else \
         t("a_image_public" if s.get("image_public", True) else "a_image_private")
-    return Raw(t("a_signal_body", direction=DIRECTION_FA[s["direction"]], levels=levels_block(s),
+    return Raw(t("a_signal_body", symbol=sym_of(s), direction=DIRECTION_FA[s["direction"]], levels=levels_block(s),
                  rr=fmt_rr(metrics_of(s)["rr_last"]), valid=valid, image=image, notes=_notes_block(s)))
 
 def draft_rows(s: dict) -> list:
@@ -746,12 +746,15 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     if act == "newsig":                                              # ساخت مرحله‌ای با دکمه
         set_awaiting(uid, None)
         return await show(update, t("a_wiz_dir"), kb([(BTN["a_buy"], "adm:wd:BUY"), (BTN["a_sell"], "adm:wd:SELL")],
+                                                     [(BTN["a_buy_btc"], "adm:wd:BUY:BTC"), (BTN["a_sell_btc"], "adm:wd:SELL:BTC")],
                                                      [(BTN["a_quick"], "adm:quick")], _nav("adm:sigs")))
     if act == "quick":
         return await show(update, t("a_signal_help", default=cfg()["signal_valid_min"]), kb(_nav("adm:newsig")))
     if act == "wd" and p[1] in ("BUY", "SELL"):
-        set_awaiting(uid, {"type": "a_wiz", "step": "entry", "dir": p[1]})
-        return await show(update, t("a_wiz_entry", direction=DIRECTION_FA[p[1]]), _cancel_kb())
+        wsym = "BTCUSD" if len(p) > 2 and p[2] == "BTC" else "XAUUSD"
+        set_awaiting(uid, {"type": "a_wiz", "step": "entry", "dir": p[1], "sym": wsym})
+        return await show(update, t("a_wiz_entry", direction=DIRECTION_FA[p[1]], symbol=wsym,
+                                    example="97000 یا 97000-97050" if wsym == "BTCUSD" else "2650.5 یا 2650-2652"), _cancel_kb())
     if act in ("sgi", "sgv", "sgn"):                                 # ویرایش پیش‌نویس: عکس / مهلت / توضیح
         s = need_signal(p[1])
         if s["status"] != "draft":
@@ -761,9 +764,10 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         set_awaiting(uid, {"type": typ, "sid": p[1]})
         return await safe_send(bot, uid, t(ask), _cancel_kb())
     if act == "sgpr":                                                # ویرایش دستی قیمت
-        need_signal(p[1])
+        _sg = need_signal(p[1])
         set_awaiting(uid, {"type": "a_sig_price", "sid": p[1]})
-        return await safe_send(bot, uid, t("a_ask_sig_price"), _cancel_kb())
+        return await safe_send(bot, uid, t("a_ask_sig_price", name=Raw(SYMBOLS[sym_of(_sg)]["fa"]),
+                                           example="97250.00" if is_btc(_sg) else "4205.30"), _cancel_kb())
     if act == "sgpf":                                                # برگشت به قیمت خودکار تازه
         set_draft_price(p[1], uid, None)
         await refresh_price(p[1])
@@ -929,14 +933,16 @@ async def handle_admin_awaiting(update: Update, ctx: ContextTypes.DEFAULT_TYPE, 
 async def _wizard_step(bot: Bot, uid: int, aw: dict, text: str):
     """ساخت مرحله‌ای: ورود ← حد ضرر ← اهداف. هر مرحله بلافاصله اعتبارسنجی می‌شود و در صورت خطا همان‌جا می‌ماند."""
     direction, step, nums = aw["dir"], aw["step"], _nums_of(text)
+    wsym = aw.get("sym") or "XAUUSD"
+    gap = 500 if wsym == "BTCUSD" else 5                       # فقط برای مثال‌های راهنما
     dfa = DIRECTION_FA[direction]
     if step == "entry":
         if not 1 <= len(nums) <= 2:
             raise GoldError("err_signal_format", detail="ورود: یک قیمت یا یک محدوده؛ مثلاً 2650.5 یا 2650-2652")
         lo, hi = min(nums), max(nums)
         ref = entry_ref(lo, hi)
-        example = ref - 5 if direction == "BUY" else ref + 5
-        set_awaiting(uid, {"type": "a_wiz", "step": "sl", "dir": direction, "lo": float(lo), "hi": float(hi)})
+        example = ref - gap if direction == "BUY" else ref + gap
+        set_awaiting(uid, {"type": "a_wiz", "step": "sl", "dir": direction, "sym": wsym, "lo": float(lo), "hi": float(hi)})
         return await safe_send(bot, uid, t("a_wiz_sl", direction=dfa, entry=_entry_text(
             {"entry_low": lo, "entry_high": hi, "entry": ref}), example=fmt_price(example)), _cancel_kb())
     lo, hi = D(aw["lo"]), D(aw["hi"])
@@ -948,14 +954,14 @@ async def _wizard_step(bot: Bot, uid: int, aw: dict, text: str):
         bad = validate_levels(direction, ref, nums[0], [])
         if bad:
             raise GoldError("err_signal_levels", detail=bad)
-        example = ref + 5 if direction == "BUY" else ref - 5
+        example = ref + gap if direction == "BUY" else ref - gap
         set_awaiting(uid, {**aw, "step": "tp", "sl": float(nums[0])})
         return await safe_send(bot, uid, t("a_wiz_tp", direction=dfa, entry=entry_txt, sl=fmt_price(nums[0]),
-                                           example=f"{fmt_price(example)} {fmt_price(example + (5 if direction == 'BUY' else -5))}"),
+                                           example=f"{fmt_price(example)} {fmt_price(example + (gap if direction == 'BUY' else -gap))}"),
                                _cancel_kb())
     if not nums:
         raise GoldError("err_signal_format", detail="حداقل یک هدف لازم است")
-    sig = create_signal(uid, {"direction": direction, "entry_low": lo, "entry_high": hi, "sl": D(aw["sl"]), "tps": nums})
+    sig = create_signal(uid, {"direction": direction, "symbol": wsym, "entry_low": lo, "entry_high": hi, "sl": D(aw["sl"]), "tps": nums})
     await send_draft_card(bot, uid, sig)
 
 async def handle_signal_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE, u: dict, aw: dict):
@@ -1436,7 +1442,8 @@ async def cmd_newsignal(update, ctx, uid):
     if not _body(update).strip():
         set_awaiting(uid, None)
         return await safe_send(ctx.bot, uid, t("a_wiz_dir"), kb(
-            [(BTN["a_buy"], "adm:wd:BUY"), (BTN["a_sell"], "adm:wd:SELL")], [(BTN["a_quick"], "adm:quick")]))
+            [(BTN["a_buy"], "adm:wd:BUY"), (BTN["a_sell"], "adm:wd:SELL")],
+            [(BTN["a_buy_btc"], "adm:wd:BUY:BTC"), (BTN["a_sell_btc"], "adm:wd:SELL:BTC")], [(BTN["a_quick"], "adm:quick")]))
     data = parse_signal_text(_body(update))
     sig = create_signal(uid, data)
     await send_draft_card(ctx.bot, uid, sig)

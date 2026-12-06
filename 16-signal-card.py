@@ -235,6 +235,10 @@ def render_card(data: dict) -> bytes:
     k = lambda v: int(round(v * S))
     lang = card_lang_of(data.get("lang"))
     L = _CARD_TXT[lang]
+    btc = str(data.get("symbol") or "").upper().startswith("BTC")
+    if btc:                                                      # عنوان‌های مخصوص بیت‌کوین (بقیه‌ی برچسب‌ها مشترک)
+        L = {**L, "cap_buy": "Bitcoin / US Dollar" if lang == "en" else "سیگنال خرید بیت‌کوین",
+             "cap_sell": "Bitcoin / US Dollar" if lang == "en" else "سیگنال فروش بیت‌کوین"}
     full, buy = data["with_prices"], data["buy"]
     notice = bool(data.get("notice"))
     accent = C["gold"] if notice else (C["buy"] if buy else C["sell"])
@@ -312,7 +316,11 @@ def render_card(data: dict) -> bytes:
         d.polygon([(k(54), k(48)), (k(70), k(32)), (k(86), k(48)), (k(70), k(64))], fill=C["gold"])
         x = 102
     text(d, (x, 40), "AZADI VIP", 40, C["gold"], True)
-    text(d, (x + 2, 74), "PRIVATE GOLD SIGNALS" if lang != "fa" else "سیگنال اختصاصی طلا", 18, C["muted"], lang == "en")
+    if btc:
+        tagline = "PRIVATE BTC SIGNALS" if lang != "fa" else "سیگنال اختصاصی بیت‌کوین"
+    else:
+        tagline = "PRIVATE GOLD SIGNALS" if lang != "fa" else "سیگنال اختصاصی طلا"
+    text(d, (x + 2, 74), tagline, 18, C["muted"], lang == "en")
     text(d, (1036, 38), data["symbol"], 36, C["text"], True, "rm")
     text(d, (1036, 76), data["sid"], 22, C["muted"], False, "rm")
 

@@ -74,7 +74,8 @@ def set_setting(key: str, raw, actor: int):
             raise ValueError("فقط fa یا en یا mix")
         if key == "card_footer" and val is not None and len(val) > 60:
             raise ValueError("حداکثر ۶۰ نویسه")
-        if key == "lot_step" and val <= 0:
+        if key in ("lot_step", "btc_lot_step", "btc_lot_min", "btc_lot_max", "btc_contract_size",
+                   "btc_pip_size", "btc_ref_gold_stop") and val <= 0:
             raise ValueError("باید بزرگ‌تر از صفر باشد")
         if (key.startswith("fee_pct") or key == "referral_pct") and val is not None and not 0 <= val <= 100:
             raise ValueError("بین ۰ تا ۱۰۰")

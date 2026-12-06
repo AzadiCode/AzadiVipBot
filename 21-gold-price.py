@@ -53,27 +53,42 @@ _PRICE_SOURCES = (
     ("Yahoo", "https://query1.finance.yahoo.com/v8/finance/chart/GC=F",
      lambda d: d["chart"]["result"][0]["meta"]["regularMarketPrice"]),
 )
-_price_cache = None            # (قیمت، نام منبع، زمان)
+# منابع قیمت بیت‌کوین (BTC/USD)؛ اولین منبع سالم برنده است.
+_BTC_PRICE_SOURCES = (
+    ("Binance", "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT", lambda d: d["price"]),
+    ("Coinbase", "https://api.coinbase.com/v2/prices/BTC-USD/spot", lambda d: d["data"]["amount"]),
+    ("Kraken", "https://api.kraken.com/0/public/Ticker?pair=XBTUSD", lambda d: next(iter(d["result"].values()))["c"][0]),
+)
+_PRICE_SETS = {                # نماد ← (منبع‌ها، حداقل و حداکثر قیمت منطقی)
+    "XAUUSD": (_PRICE_SOURCES, 1000, 12000),
+    "BTCUSD": (_BTC_PRICE_SOURCES, 3000, 2_000_000),
+}
+_price_cache = {}              # نماد ← (قیمت، نام منبع، زمان)
 PRICE_CACHE_TTL = 10
 
-async def get_gold_price(force: bool = False):
+async def get_price(symbol: str = "XAUUSD", force: bool = False):
     """(قیمت, منبع) یا (None, None). حداکثر چند ثانیه صبر می‌کند و ربات را معطل نمی‌کند."""
-    global _price_cache
-    if not force and _price_cache and time.time() - _price_cache[2] < PRICE_CACHE_TTL:
-        return _price_cache[0], _price_cache[1]
+    sources, lo, hi = _PRICE_SETS.get(symbol, _PRICE_SETS["XAUUSD"])
+    hit = _price_cache.get(symbol)
+    if not force and hit and time.time() - hit[2] < PRICE_CACHE_TTL:
+        return hit[0], hit[1]
     async with httpx.AsyncClient(timeout=4.0, headers=_PRICE_HEADERS, follow_redirects=True) as client:
-        for name, url, parser in _PRICE_SOURCES:
+        for name, url, parser in sources:
             try:
                 r = await client.get(url)
                 r.raise_for_status()
                 p = float(parser(r.json()))
-                if 1000 < p < 12000:
+                if lo < p < hi:
                     p = round(p, 2)
-                    _price_cache = (p, name, time.time())
+                    _price_cache[symbol] = (p, name, time.time())
                     return p, name
             except Exception as e:
                 log.warning(f"منبع قیمت {name} جواب نداد: {str(e)[:80]}")
     return None, None
+
+async def get_gold_price(force: bool = False):
+    """سازگاری با نام قدیمی: قیمت طلا."""
+    return await get_price("XAUUSD", force)
 
 
 async def refresh_price(sid: str):
@@ -84,7 +99,7 @@ async def refresh_price(sid: str):
     if s.get("pub_price_manual") and s.get("pub_price"):
         storage.signals.update({"sid": sid, "status": "draft"}, set={"pub_price_at": now_iso()})
     else:
-        p, src = await get_gold_price(force=True)
+        p, src = await get_price(sym_of(s), force=True)
         if p:
             storage.signals.update({"sid": sid, "status": "draft"},
                                    set={"pub_price": p, "pub_price_at": now_iso(), "pub_price_src": src,
@@ -101,8 +116,9 @@ def set_draft_price(sid: str, actor: int, price):
         storage.signals.update({"sid": sid, "status": "draft"}, set={"pub_price_manual": False})
     else:
         p = float(price)
-        if not 1000 < p < 12000:
-            raise GoldError("err_signal_format", detail="قیمت طلا معتبر نیست")
+        _, _lo, _hi = _PRICE_SETS.get(sym_of(s), _PRICE_SETS["XAUUSD"])
+        if not _lo < p < _hi:
+            raise GoldError("err_signal_format", detail=f"قیمت {SYMBOLS[sym_of(s)]['fa']} معتبر نیست")
         storage.signals.update({"sid": sid, "status": "draft"},
                                set={"pub_price": round(p, 2), "pub_price_at": now_iso(),
                                     "pub_price_src": "manual", "pub_price_manual": True})
@@ -114,12 +130,13 @@ def member_price_line(snap: dict) -> Raw:
     """خط اول پیام سیگنال اعضا (خالی اگر قیمتی ثبت نشده)."""
     if not snap.get("pub_price"):
         return Raw("")
-    return Raw(t("sig_price_line", price=fmt_price(snap["pub_price"]), at=fmt_dt(snap.get("pub_price_at"))) + "\n\n")
+    return Raw(t("sig_price_line", name=Raw(SYMBOLS[sym_of(snap)]["fa"]), price=fmt_price(snap["pub_price"]),
+                 at=fmt_dt(snap.get("pub_price_at"))) + "\n\n")
 
 
 def admin_price_line(s: dict) -> Raw:
     """خط قیمت در پیش‌نمایش ادمین؛ با راهنمای مقایسه با تردینگ‌ویو."""
     if not s.get("pub_price"):
-        return Raw(t("a_price_none"))
+        return Raw(t("a_price_none", name=Raw(SYMBOLS[sym_of(s)]["fa"])))
     src = t("a_price_src_manual") if s.get("pub_price_manual") else t("a_price_src_auto", src=s.get("pub_price_src") or "—")
     return Raw(t("a_price_line", price=fmt_price(s["pub_price"]), at=fmt_dt(s.get("pub_price_at")), src=src))

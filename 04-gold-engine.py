@@ -22,6 +22,45 @@ def _q2(x) -> Decimal:
     return _D(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+# ── نمادها (طلا / بیت‌کوین) ─────────────────────────────────────────────
+SYMBOLS = {
+    "XAUUSD": {"prefix": "G", "fa": "طلا", "en": "Gold"},
+    "BTCUSD": {"prefix": "B", "fa": "بیت‌کوین", "en": "Bitcoin"},
+}
+_SYMBOL_ALIASES = {
+    "xau": "XAUUSD", "xauusd": "XAUUSD", "gold": "XAUUSD", "طلا": "XAUUSD", "انس": "XAUUSD",
+    "btc": "BTCUSD", "btcusd": "BTCUSD", "bitcoin": "BTCUSD", "بیت": "BTCUSD", "بیتکوین": "BTCUSD",
+    "بیت‌کوین": "BTCUSD", "بیت_کوین": "BTCUSD",
+}
+# بازه‌ی منطقی قیمت ورود؛ فقط برای گرفتن اشتباه رایج «خط نماد را ننوشتن» (طلا ~ چند هزار، بیت‌کوین ~ ده‌ها هزار)
+GOLD_MAX_ENTRY = Decimal("20000")
+BTC_MIN_ENTRY = Decimal("3000")
+
+
+def symbol_from_text(word):
+    """«btc» / «xau» / «بیت‌کوین» / «طلا» ... ⇒ XAUUSD یا BTCUSD؛ ناشناخته ⇒ None."""
+    w = str(word or "").strip().lower().replace("\u200c", "‌").replace("/", "").replace(" ", "")
+    return _SYMBOL_ALIASES.get(w) or _SYMBOL_ALIASES.get(w.replace("‌", ""))
+
+
+def btc_equivalent_lot(base_lot, entry, sl, *, gold_contract, gold_stop_usd, btc_contract,
+                       step, lot_min, lot_max) -> Decimal:
+    """
+    حجم بیت‌کوین هم‌ریسک با طلا.
+      ریسک هدف (دلار)  = لات طلای عضو × اندازه قرارداد طلا × حد ضرر مبنای طلا (دلار)
+      حجم بیت‌کوین      = ریسک هدف ÷ (فاصله‌ی حد ضرر سیگنال بیت‌کوین × اندازه قرارداد بیت‌کوین)
+    روی نزدیک‌ترین گام گرد می‌شود و بین کمترین و بیشترین حجم نگه داشته می‌شود.
+    """
+    stop = abs(_D(entry) - _D(sl))
+    if stop <= 0 or _D(btc_contract) <= 0:
+        return _D(lot_min)
+    target_risk = _D(base_lot) * _D(gold_contract) * _D(gold_stop_usd)
+    raw = target_risk / (stop * _D(btc_contract))
+    step = _D(step)
+    lot = (raw / step).to_integral_value(ROUND_HALF_UP) * step
+    return min(max(lot, _D(lot_min)), _D(lot_max))
+
+
 # ── گروه کارمزدی (بخش ۳.۳) ─────────────────────────────────────────────
 def fee_group(balance, s: dict, lot=None) -> dict:
     """

@@ -23,6 +23,14 @@ def t(key: str, /, **kw) -> str:
     except KeyError:
         log.error(f"کلید متن ناموجود: {key}")
         tpl = TEXTS["err_generic"]
+    if "{symbol}" in tpl and "symbol" not in kw:                  # امضای قدیمی (بدون نماد) = طلا
+        kw["symbol"] = "XAUUSD"
+    if "{lot_label}" in tpl and "lot_label" not in kw:
+        kw["lot_label"] = "لات ثابت تو"
+    if "{name}" in tpl and "name" not in kw and key in ("sig_price_line", "a_price_none", "a_ask_sig_price"):
+        kw["name"] = "طلا"
+    if "{example}" in tpl and "example" not in kw and key == "a_ask_sig_price":
+        kw["example"] = "4205.30"
     if key == "rules" and "fee_tiers" not in kw:            # نرخ‌ها همیشه مطابق تنظیمات فعلی نمایش داده می‌شوند
         kw["fee_tiers"] = Raw(fee_tiers_text())
     try:
@@ -130,6 +138,8 @@ BTN = {
     "a_new_signal": "ساخت سیگنال جدید",
     "a_buy": "خرید (BUY)",
     "a_sell": "فروش (SELL)",
+    "a_buy_btc": "خرید بیت‌کوین (BTC)",
+    "a_sell_btc": "فروش بیت‌کوین (BTC)",
     "a_quick": "ثبت سریع با متن",
     "a_img_add": "افزودن عکس",
     "a_img_change": "تغییر عکس",
@@ -213,7 +223,7 @@ BTN_STYLE = {
     "ref_menu": "success", "ref_guide": "primary", "ref_share": "primary", "ref_withdraw": "success",
     "a_referrals": "primary", "a_ref_payout": "success",
     "a_broadcast": "primary", "a_bc_all": "primary", "a_bc_active": "success", "a_bc_run": "success",
-    "a_buy": "success", "a_sell": "danger", "a_img_add": "primary", "a_img_change": "primary",
+    "a_buy": "success", "a_sell": "danger", "a_buy_btc": "success", "a_sell_btc": "danger", "a_img_add": "primary", "a_img_change": "primary",
 }
 # متن دکمه‌ها عمداً بدون پیشوند تزئینی نگه داشته می‌شود (تنها استثنا: ref_menu با نماد $)؛ نشانه‌های متنی در بدنه پیام‌ها
 # و فقط برای عنوان، وضعیت یا نکته مهم استفاده می‌شوند.
@@ -372,7 +382,7 @@ TEXTS = {
         "\n"
         "اطلاعات ثبت شده:\n"
         "◆ بالانس حساب: {balance}\n"
-        "◆ لات ثابت: {lot}\n"
+        "◆ {lot_label}: {lot}\n"
         "\n"
         "تعهدات و قوانین عضویت رو با دقت بخون و درخواستت رو برای بررسی ثبت کن."
     ),
@@ -481,7 +491,7 @@ TEXTS = {
     "channel_signal": (
         "<b>✦ Azadi Vip | سیگنال اختصاصی</b>\n"
         "\n"
-        "<b>XAUUSD  |  {direction}</b>\n"
+        "<b>{symbol}  |  {direction}</b>\n"
         "\n"
         "{levels}\n"
         "\n"
@@ -572,12 +582,12 @@ TEXTS = {
         "{price_line}<b>✦ سیگنال اختصاصی {sid}</b>{version}\n"
         "{badge}\n"
         "\n"
-        "<b>XAUUSD  |  {direction}</b>\n"
+        "<b>{symbol}  |  {direction}</b>\n"
         "\n"
         "{levels}\n"
         "\n"
         "<b>ریسک به ریوارد:</b> {rr}\n"
-        "<b>با لات ثابت تو ({lot}):</b> ریسک ≈ {risk_usd}  |  سود تا هدف آخر ≈ {reward_usd}{notes}\n"
+        "<b>با {lot_label} ({lot}):</b> ریسک ≈ {risk_usd}  |  سود تا هدف آخر ≈ {reward_usd}{notes}\n"
         "\n"
         "<code>{pid}</code>"
     ),
@@ -596,7 +606,7 @@ TEXTS = {
         "\n"
         "مشارکت تو با نسخه {old_version} ثبت شده و سابقه قبلی همون‌طور باقی می‌مونه.\n"
         "\n"
-        "<b>XAUUSD  |  {direction}</b>\n"
+        "<b>{symbol}  |  {direction}</b>\n"
         "\n"
         "{levels}\n"
         "\n"
@@ -605,7 +615,7 @@ TEXTS = {
     "signal_result_dm": (
         "<b>✓ نتیجه سیگنال {sid}</b>\n"
         "\n"
-        "<b>XAUUSD  |  {direction}</b>\n"
+        "<b>{symbol}  |  {direction}</b>\n"
         "◆ نتیجه: {outcome}\n"
         "◆ ورود مرجع: {entry}\n"
         "◆ خروج مرجع: {exit_price}\n"
@@ -621,7 +631,7 @@ TEXTS = {
         "\n"
         "قیمت به نقطه‌ی ورود رسید و موقعیت مرجع باز شد.\n"
         "\n"
-        "<b>XAUUSD  |  {direction}</b>\n"
+        "<b>{symbol}  |  {direction}</b>\n"
         "◆ ورود مرجع: {entry}\n"
         "◆ حد ضرر: {sl}{note}"
     ),
@@ -638,7 +648,7 @@ TEXTS = {
         "\n"
         "این مشارکت از محاسبات روزانه حذف شد و کارمزدی بابتش حساب نمی‌شه.\n"
         "\n"
-        "<b>XAUUSD  |  {direction}</b>\n"
+        "<b>{symbol}  |  {direction}</b>\n"
         "\n"
         "{levels}\n"
         "\n"
@@ -649,7 +659,7 @@ TEXTS = {
         "\n"
         "قیمت به نقطه‌ی ورود نرسید و سیگنال لغو شد. مشارکت تو از محاسبات روزانه حذف شد و کارمزدی بابتش حساب نمی‌شه.\n"
         "\n"
-        "<b>XAUUSD  |  {direction}</b>\n"
+        "<b>{symbol}  |  {direction}</b>\n"
         "\n"
         "{levels}\n"
         "\n"
@@ -974,6 +984,12 @@ TEXTS = {
         "buy 2650.5\n"
         "sl 2645\n"
         "tp 2655 2660</code>\n\n"
+        "<b>سیگنال بیت‌کوین:</b> فقط یه خط <code>btc</code> بالای همون قالب اضافه کن (طلا = <code>xau</code> یا هیچی):\n\n"
+        "<code>/newsignal\n"
+        "btc\n"
+        "buy 97000\n"
+        "sl 96500\n"
+        "tp 97800 98500</code>\n\n"
         "<b>اختیاری:</b>\n"
         "<code>valid 90</code> — مهلت دریافت به دقیقه (مثلاً 90 یا 2h)\n"
         "<code>note توضیح کوتاه</code>\n\n"
@@ -988,7 +1004,7 @@ TEXTS = {
     ),
     # ── ساخت مرحله‌ای ──
     "a_wiz_dir": "<b>✦ سیگنال جدید  |  مرحله 1 از 4</b>\n\nجهت معامله رو انتخاب کن.",
-    "a_wiz_entry": "<b>✦ {direction}  |  مرحله 2 از 4</b>\n\nقیمت ورود رو بفرست؛ یک قیمت یا یک محدوده.\nمثال: <code>2650.5</code> یا <code>2650-2652</code>",
+    "a_wiz_entry": "<b>✦ {symbol}  |  {direction}  |  مرحله 2 از 4</b>\n\nقیمت ورود رو بفرست؛ یک قیمت یا یک محدوده.\nمثال: <code>{example}</code>",
     "a_wiz_sl": "<b>✦ {direction}  |  مرحله 3 از 4</b>\n\nورود: <code>{entry}</code>\nحد ضرر رو بفرست.\nمثال: <code>{example}</code>",
     "a_wiz_tp": "<b>✦ {direction}  |  مرحله 4 از 4</b>\n\nورود: <code>{entry}</code>  |  حد ضرر: <code>{sl}</code>\nیک یا چند هدف بفرست، با فاصله یا کاما.\nمثال: <code>{example}</code>",
     "a_ask_sig_photo": "عکس (چارت یا تحلیل) رو همین‌جا بفرست.\nباید به‌صورت عکس باشه، نه فایل.",
@@ -1058,12 +1074,12 @@ TEXTS = {
     "a_queue_item": "{name}  |  {kind}",
     "a_kind_initial": "عضو جدید",
     "a_kind_recheck": "بررسی مجدد",
-    "sig_price_line": "◆ <b>قیمت طلا هنگام انتشار:</b> {price}  |  {at}",
+    "sig_price_line": "◆ <b>قیمت {name} هنگام انتشار:</b> {price}  |  {at}",
     "a_price_line": "\n\n◆ <b>قیمت لحظه‌ی انتشار:</b> {price}  |  {at}{src}\nبا تردینگ‌ویو یا بروکرت چک کن؛ اگه تفاوت داشت «ویرایش قیمت» رو بزن.",
-    "a_price_none": "\n\n! قیمت طلا دریافت نشد؛ اگه همین‌طور منتشر کنی، قیمتی نشون داده نمی‌شه. می‌تونی «ویرایش قیمت» رو بزنی و دستی وارد کنی.",
+    "a_price_none": "\n\n! قیمت {name} دریافت نشد؛ اگه همین‌طور منتشر کنی، قیمتی نشون داده نمی‌شه. می‌تونی «ویرایش قیمت» رو بزنی و دستی وارد کنی.",
     "a_price_src_auto": "  (خودکار — {src})",
     "a_price_src_manual": "  (دستی)",
-    "a_ask_sig_price": "قیمت لحظه‌ای طلا رو بفرست (مثلاً <code>4205.30</code>).\nهمین قیمت با زمان انتشار، خط اول پیام سیگنال اعضا نشون داده می‌شه.",
+    "a_ask_sig_price": "قیمت لحظه‌ای {name} رو بفرست (مثلاً <code>{example}</code>).\nهمین قیمت با زمان انتشار، خط اول پیام سیگنال اعضا نشون داده می‌شه.",
     "a_signal_draft": "<b>✦ پیش‌نویس سیگنال {sid}</b>\n\n{body}\n\nهمه‌چیز درسته؟ می‌تونی عکس یا توضیح اضافه کنی، بعد منتشر کن.",
     "a_signal_published": "✓ سیگنال {sid} در کانال منتشر شد.\nاعتبار تا: {valid_until}",
     "a_signal_publish_failed": "! سیگنال {sid} ثبت شد، اما ارسال به کانال انجام نشد.\nجزئیات خطا: {detail}",
@@ -1112,7 +1128,7 @@ TEXTS = {
         "<b>مشارکت فعال:</b> {count}{extra}"
     ),
     "a_signal_body": (
-        "<b>XAUUSD  |  {direction}</b>\n\n"
+        "<b>{symbol}  |  {direction}</b>\n\n"
         "{levels}\n\n"
         "<b>ریسک به ریوارد:</b> {rr}\n"
         "<b>مهلت دریافت:</b> {valid}\n"

@@ -46,16 +46,17 @@ def signal_detail_text(snap: dict, p: dict) -> str:
     unit = D(p["contract_size"]) * D(p["lot"])
     risk_usd = abs(D(snap["entry"]) - D(snap["sl"])) * unit
     reward_usd = abs(D(snap["tps"][-1]) - D(snap["entry"])) * unit
+    lot_label = "حجم بیت‌کوین تو (هم‌ریسک با لات طلایت)" if is_btc(snap) else "لات ثابت تو"
     return t("signal_detail", price_line=member_price_line(snap), sid=snap["sid"], version=_version_tag(snap), badge=t("badge_participated"),
-             direction=DIRECTION_FA[snap["direction"]], levels=levels_block(snap), rr=fmt_rr(m["rr_last"]),
-             lot=fmt_lot(p["lot"]), risk_usd=fmt_money(risk_usd), reward_usd=fmt_money(reward_usd),
+             symbol=sym_of(snap), direction=DIRECTION_FA[snap["direction"]], levels=levels_block(snap), rr=fmt_rr(m["rr_last"]),
+             lot_label=Raw(lot_label), lot=fmt_lot(p["lot"]), risk_usd=fmt_money(risk_usd), reward_usd=fmt_money(reward_usd),
              notes=_notes_block(snap), pid=p["pid"])
 
 def channel_text(sig: dict) -> str:
     """پست کانال: پیپ و ریوارد همیشه؛ قیمت‌ها و توضیح فقط اگر تنظیم channel_show_levels روشن باشد."""
     show_levels = bool(cfg().get("channel_show_levels"))
     minutes = int((parse_iso(sig["valid_until"]) - parse_iso(sig["published_at"])).total_seconds() // 60)
-    return t("channel_signal", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
+    return t("channel_signal", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]],
              levels=levels_block(sig, with_prices=show_levels), rr=fmt_rr(metrics_of(sig)["rr_last"]),
              valid_until=fmt_time(sig["valid_until"]), valid_min=minutes,
              notes=_notes_block(sig) if show_levels else Raw(""), )
@@ -191,7 +192,7 @@ async def channel_post(bot: Bot, key: str, photo: Optional[str] = None, **kw):
 
 def channel_closed_text(sig: dict, note: str = "") -> str:
     """متن پست کانال برای بسته‌شدن سیگنال (sig باید نتیجه و قیمت خروج را داشته باشد؛ توضیح مدیر اگر بود می‌آید)."""
-    pip = D(cfg().get("pip_size") or "0.1")
+    pip = pip_for(sig)
     ref_pips = signed_pips(sig["direction"], sig["entry"], sig["exit_price"], pip)
     return t("channel_closed", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
              outcome=outcome_label(sig), pips=fmt_pips(ref_pips, signed=True)) + str(_admin_note(note))
@@ -218,12 +219,12 @@ def _fmt_r(x) -> str:
 def member_event_text(kind: str, sig: dict, note: str = "", reason: str = "") -> str:
     """متن پیام اعضای مشارکت‌کننده برای لغو/ریسک‌فری/فعال‌شدن (برای پیش‌نمایش و ارسال)."""
     if kind == "activate":
-        return t("signal_activated_dm", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
+        return t("signal_activated_dm", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]],
                  entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), note=_admin_note(note))
     if kind == "risk_free":
         return t("signal_riskfree_dm", sid=sig["sid"], entry=fmt_price(sig["entry"]), note=_admin_note(note))
     key = "signal_limit_cancelled_dm" if sig.get("outcome") == "limit_cancelled" else "signal_cancelled_dm"
-    return t(key, sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]], levels=levels_block(sig),
+    return t(key, sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]], levels=levels_block(sig),
              reason=reason or sig.get("close_reason") or "—")
 
 async def _send_members(bot: Bot, uids: list, text: str, photo: Optional[str] = None) -> tuple:
@@ -247,7 +248,7 @@ async def notify_results(bot: Bot, closed: dict, to_channel: bool = True,
                          channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
                          to_members: bool = True):
     sig = closed["signal"]
-    pip = D(cfg().get("pip_size") or "0.1")
+    pip = pip_for(sig)
     if to_channel:
         await channel_send(bot, channel_closed_text(sig, sig.get("close_note") or ""), channel_photo)
     if not to_members:
@@ -257,11 +258,12 @@ async def notify_results(bot: Bot, closed: dict, to_channel: bool = True,
     for p in closed["participations"]:
         r = p["result"]
         try:
-            m = await send_card(bot, p["uid"], t("signal_result_dm", sid=sig["sid"], direction=DIRECTION_FA[p["direction"]],
+            m = await send_card(bot, p["uid"], t("signal_result_dm", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[p["direction"]],
                                                  outcome=outcome_label(sig), entry=fmt_price(p["entry_ref"]),
                                                  exit_price=fmt_price(r["exit_price"]),
                                                  pips=fmt_pips(to_pips(r["price_move"], pip), signed=True),
                                                  rr=_fmt_r(sig.get("exit_rr")), lot=fmt_lot(p["lot"]),
+                                                 lot_label=Raw("حجم بیت‌کوین" if is_btc(sig) else "لات ثابت"),
                                                  net=fmt_pnl(r["net"]), note=note), None, member_photo)
         except Exception:
             log.exception(f"ارسال نتیجه به {p['uid']}")

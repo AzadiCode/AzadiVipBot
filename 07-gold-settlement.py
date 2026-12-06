@@ -29,7 +29,7 @@ def user_day_result(plist: list) -> dict:
     done = [D(p["result"]["net"]) for p in plist if p.get("result")]
     nd = net_daily(done)
     pct = plist[-1]["fee_pct"]
-    return {**nd, "pending": len(plist) - len(done), "lot": plist[-1]["lot"], "pct": pct,
+    return {**nd, "pending": len(plist) - len(done), "lot": plist[-1].get("base_lot", plist[-1]["lot"]), "pct": pct,
             "fee": fee_for(nd["net"], pct)}
 
 def day_summary(day: str) -> dict:
