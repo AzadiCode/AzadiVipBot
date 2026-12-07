@@ -50,6 +50,7 @@ _CLEARABLE_TEXT_SETTINGS = {                       # متن‌های دلخوا�
     "channel_notice_text": 700, "card_notice_title": 28, "card_notice_note": 170,
     "card_notice_cta": 34, "card_notice_warn": 190, "card_notice_foot": 40, "card_notice_cap": 24, "channel_link": 200,
     "card_valid_label": 20, "card_sig_note": 60, "card_footer": 60,
+    "card_notice_brand": 60, "card_notice_valid": 20,
 }
 
 

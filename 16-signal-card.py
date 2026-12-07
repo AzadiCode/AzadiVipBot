@@ -124,7 +124,8 @@ def card_help_values() -> dict:
     return {"c_cap": cur("card_notice_cap", N["cap"]), "c_title": cur("card_notice_title", N["title"]),
             "c_note": cur("card_notice_note", N["note"]), "c_cta": cur("card_notice_cta", N["cta"]),
             "c_warn": cur("card_notice_warn", N["warn"]), "c_foot": cur("card_notice_foot", N["foot"]),
-            "c_footer": cur("card_footer", "AZADI VIP"), "c_valid": cur("card_valid_label", L["valid"]),
+            "c_footer": cur("card_footer", "AZADI VIP"), "c_nbrand": cur("card_notice_brand", "AZADI VIP"),
+            "c_nvalid": cur("card_notice_valid", L["valid"]), "c_valid": cur("card_valid_label", L["valid"]),
             "c_signote": cur("card_sig_note", L["note"])}
 
 
@@ -213,6 +214,8 @@ def card_data(snap: dict, with_prices: bool, notice: bool = False) -> dict:
         "watermark": bool(c.get("card_watermark", True)), "frame": bool(c.get("card_frame", True)),
         "footer": str(c.get("card_footer") or "").strip(),
         "valid_label": str(c.get("card_valid_label") or "").strip(),
+        "notice_brand": str(c.get("card_notice_brand") or "").strip(),
+        "notice_valid": str(c.get("card_notice_valid") or "").strip(),
         "sig_note": str(c.get("card_sig_note") or "").strip(),
         "notice_rr": bool(c.get("card_notice_rr")),
     }
@@ -461,10 +464,11 @@ def render_card(data: dict) -> bytes:
             sz -= 1
         return sz
     if data["valid_until"]:
-        vtxt = f"{data.get('valid_label') or L['valid']} {data['valid_until']}"
-        text(d, (44, 504), vtxt, fit(vtxt, 28, True, 430), C["gold"], True)
+        vlabel = (data.get("notice_valid") if notice else data.get("valid_label")) or L["valid"]
+        vtxt = f"{vlabel} {data['valid_until']}"
+        text(d, (44, 504), vtxt, fit(vtxt, 22, True, 430), C["gold"], True)
     text(d, (44, 538), f"{data['stamp']}  {data['tz']}".strip(), 18, C["muted"])
-    ftxt = data.get("footer") or "AZADI VIP"
+    ftxt = (data.get("notice_brand") if notice else data.get("footer")) or "AZADI VIP"
     text(d, (1036, 504), ftxt, fit(ftxt, 24, True, 560), C["muted"], True, "rm")
     ntxt = N["foot"] if notice else (data.get("sig_note") or L["note"])
     text(d, (1036, 538), ntxt, fit(ntxt, 17, False, 560), C["muted"], False, "rm")
