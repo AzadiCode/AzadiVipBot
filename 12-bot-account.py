@@ -158,10 +158,11 @@ async def show_archive(update: Update, u: dict):
 
 # ══════════════════════════════════════════════════════════════════════
 # نتایج هفتگی سیگنال‌ها (برای همه‌ی اعضا؛ جدا از «آرشیو» که مشارکت‌های شخصی است)
-# هفته = دوشنبه تا جمعه؛ هر هفته یک دکمه‌ی رنگی (سبز سود / قرمز زیان / آبی خنثی)
+# فقط سیگنال‌های ثبت‌شده از تاریخ 2026-12-02 به بعد نمایش داده می‌شوند.
 # ══════════════════════════════════════════════════════════════════════
 _JMONTHS = ("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
 _WDAYS = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یک‌شنبه")      # اندیس = date.weekday()
+_WEEKLY_CUTOFF = date(2026, 12, 2)
 
 def _week_range(mon: date) -> str:
     a, b = gregorian_to_jalali(mon.year, mon.month, mon.day), None
@@ -199,6 +200,8 @@ def signal_weeks(limit: int = 8) -> list:
         try:
             d = date.fromisoformat(s["day"])
         except (KeyError, ValueError, TypeError):
+            continue
+        if d < _WEEKLY_CUTOFF:
             continue
         weeks.setdefault(d - timedelta(days=d.weekday()), []).append(s)
     return sorted(weeks.items(), key=lambda kv: kv[0], reverse=True)[:limit]
@@ -262,8 +265,10 @@ async def show_week_day(update: Update, u: dict, key: str):
         day = date.fromisoformat(key)
     except ValueError:
         return await show_weeks(update, u)
+    if day < _WEEKLY_CUTOFF:
+        return await show_weeks(update, u)
     sigs = [s for s in storage.signals.find({"status": {"$in": ["published", "closed", "cancelled"]}})
-            if s.get("day") == day.isoformat()]
+            if s.get("day") == day.isoformat() and s.get("day", "") >= _WEEKLY_CUTOFF.isoformat()]
     markup = kb([(BTN["weekly"], "m:wk")], [(BTN["signals_menu"], "m:signals_menu")], menu_button())
     if not sigs:
         return await show(update, t("weekly_empty"), markup)

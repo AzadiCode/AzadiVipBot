@@ -710,14 +710,14 @@ TEXTS = {
     "weekly_empty": "هنوز نتیجه‌ای برای نمایش ثبت نشده.",
     "weekly_head": (
         "<b>نتایج هفته | {range}</b>\n\n"
-        "سیگنال‌ها: {count}  |  موفق: {wins}  |  ناموفق: {losses}\n"
-        "<b>مجموع: {pips}</b>\n\n"
+        "تعداد: {count}  |  حد سود: {wins}  |  حد ضرر: {losses}\n"
+        "<b>مجموع نتیجه: {pips} پیپ</b>\n\n"
         "روز موردنظر رو انتخاب کن."
     ),
     "weekly_day_head": (
         "<b>{day} | {date}</b>\n"
-        "تعداد: {count}  |  موفق: {wins}  |  ناموفق: {losses}\n"
-        "<b>مجموع: {pips}</b>"
+        "تعداد: {count}  |  حد سود: {wins}  |  حد ضرر: {losses}\n"
+        "<b>مجموع نتیجه: {pips} پیپ</b>"
     ),
     "weekly_signal": "• {sid} | {symbol} {direction} | {result} | پیپ: {pips}",
     "report_card": (
