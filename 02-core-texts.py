@@ -956,7 +956,7 @@ TEXTS = {
         "الان: «{c_cta}»\n\n"
         "<code>/set card_notice_warn متن</code> — هشدار قرمز پایین کارت (حداکثر 190)\n"
         "الان: «{c_warn}»\n\n"
-        "<code>/set card_notice_foot متن</code> — خط کوچک پایین-راست، زیر خط برند (حداکثر 40)\n"
+        "<code>/set card_notice_foot متن</code> — خط کوچک پایین-راست، زیر خط برند (حداکثر 60)\n"
         "الان: «{c_foot}»\n\n"
         "<code>/set card_notice_brand @آیدی_کانال</code> — خط بزرگ پایین-راست، فقط کارت اطلاعیه (حداکثر 60)\n"
         "الان: «{c_nbrand}»\n\n"
