@@ -714,7 +714,7 @@ TEXTS = {
         "برای مشاهده جزئیات، روز موردنظرت رو انتخاب کن."
     ),
     "weekly_day_head": "<b>{day} | {date}</b>",
-    "weekly_signal": "• {sid} | {symbol} {direction} | {pips} پیپ",
+    "weekly_signal": "• {sid} | {symbol} {direction} | {pips}",
     "report_card": (
         "<b>✦ گزارش عملکرد | {day}</b>\n"
         "\n"

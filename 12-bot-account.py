@@ -164,6 +164,9 @@ _JMONTHS = ("فروردین", "اردیبهشت", "خرداد", "تیر", "مر�
 _WDAYS = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یک‌شنبه")      # اندیس = date.weekday()
 _WEEKLY_CUTOFF = date(2026, 12, 2)
 
+def _latin_digits(value: str) -> str:
+    return str(value).translate(str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"))
+
 def _week_range(mon: date) -> str:
     a, b = gregorian_to_jalali(mon.year, mon.month, mon.day), None
     fri = mon + timedelta(days=4)
@@ -218,10 +221,11 @@ def _day_summary_text(day: date, sigs: list) -> str:
     lines = []
     for s in sigs:
         kind = _sig_kind(s)
-        pips = fmt_pips(s["exit_pips"], signed=True) if s.get("exit_pips") is not None and kind != "cancel" else "—"
+        pips = ("اوردر کنسل شد" if kind == "cancel" else
+                (f"{fmt_pips(s['exit_pips'], signed=True)} پیپ" if s.get("exit_pips") is not None else "—"))
         lines.append(t("weekly_signal", sid=s["sid"], symbol=s.get("symbol") or "XAUUSD",
                        direction=DIRECTION_FA[s["direction"]], pips=pips))
-    date_text = jalali_str(day)
+    date_text = _latin_digits(jalali_str(day.isoformat()))
     head = t("weekly_day_head", day=_WDAYS[day.weekday()], date=date_text)
     return head + "\n\n" + "\n".join(lines)
 
@@ -253,7 +257,7 @@ async def show_week(update: Update, u: dict, key: str):
     days = sorted({date.fromisoformat(s["day"]) for s in sigs})
     rows = []
     for day in days:
-        date_text = jalali_str(day)
+        date_text = _latin_digits(jalali_str(day.isoformat()))
         label = f"{_WDAYS[day.weekday()]} | {date_text}"
         BTN_STYLE_BY_LABEL[label] = "primary"
         rows.append([(label, f"wkd:{day.isoformat()}")])
