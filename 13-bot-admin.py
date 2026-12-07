@@ -137,9 +137,13 @@ def panel_user(viewer: int, u: dict):
         rows.append([(BTN["a_unsuspend"], f"adm:ua:unsuspend:{uid}") if u["validation"] == "suspended"
                      else (BTN["a_suspend"], f"adm:ua:suspend:{uid}")])
     extra = []
-    if can(viewer, "validate") and u["validation"] in ("pending", "resubmit"):
+    if can(viewer, "validate") and latest_video(uid):
         extra.append((BTN["a_video"], f"adm:vid:{uid}"))
+    if can(viewer, "validate") and u["validation"] in ("approved", "suspended"):
+        rows.append([(BTN["a_recheck"], f"adm:rc:{uid}")])
     if can(viewer, "*"):
+        rows.append([(BTN["a_set_bal"], f"adm:ua:bal:{uid}"), (BTN["a_set_lot"], f"adm:ua:lot:{uid}")])
+        rows.append([(BTN["a_set_fee"], f"adm:ua:fee:{uid}")])
         extra.append((BTN["a_history"], f"adm:uh:{uid}"))
         extra.append((BTN["a_user_parts"], f"adm:up:{uid}"))
     if extra:
@@ -661,7 +665,9 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await send_review_card(bot, uid, text, v, review_kb(u["uid"]))
     if act == "vid":
         u = need_user(_int(p[1]))
-        return await send_review_card(bot, uid, user_card(u), latest_validation(u["uid"], "submitted"), review_kb(u["uid"]))
+        pending = u["validation"] in ("pending", "resubmit")
+        return await send_review_card(bot, uid, user_card(u), latest_video(u["uid"]),
+                                      review_kb(u["uid"]) if pending else None)
 
     # ── تصمیم‌های اعتبارسنجی ──
     if act in ("ap", "rj", "rc"):
@@ -724,6 +730,11 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         if action in ("warn", "restrict", "suspend"):
             set_awaiting(uid, {"type": "a_user_act", "uid": target, "action": action})
             return await safe_send(bot, uid, t("a_ask_user_reason", uid=user_ref(uid=target), action=BTN[f"a_{action}"]), _cancel_kb())
+        if action in ("bal", "lot", "fee"):
+            if not can(uid, "*"):
+                return await safe_send(bot, uid, t("no_permission"))
+            set_awaiting(uid, {"type": f"a_set_{action}", "uid": target})
+            return await safe_send(bot, uid, t(f"a_ask_set_{action}", uid=user_ref(uid=target)), _cancel_kb())
         if action == "unrestrict":
             restrict_user(target, uid, False)
             await safe_send(bot, target, t("unrestrict_notice"))
@@ -1117,7 +1128,7 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         v = request_revalidation(aw["uid"], uid, text)
         await safe_send(bot, aw["uid"], t("revalidation_request", reason=text, deadline=fmt_dt(v["deadline"])),
                         kb([(BTN["send_video"], "m:vid")]))
-        return await safe_send(bot, uid, t("a_recheck_ok", uid=user_ref(uid=aw["uid"]), deadline=fmt_dt(v["deadline"])), kb(_nav("adm:queue")))
+        return await safe_send(bot, uid, t("a_recheck_ok", uid=user_ref(uid=aw["uid"]), deadline=fmt_dt(v["deadline"])), kb(_nav(f"adm:u:{aw['uid']}")))
     if typ == "a_exc":
         ex = decide_exception(aw["eid"], uid, aw["action"], text)
         await safe_send(bot, ex["uid"], t("exc_decision_dm", eid=ex["eid"], status=EXC_STATUS_FA[ex["status"]], note=text))
@@ -1128,6 +1139,11 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
                                kb(_nav("adm:cases")))
     if not can(uid, "*") and typ not in ("a_find", "a_user_act"):
         return await safe_send(bot, uid, t("no_permission"))
+    if typ in ("a_set_bal", "a_set_lot", "a_set_fee"):
+        target = aw["uid"]
+        fn = {"a_set_bal": set_verified_balance, "a_set_lot": set_lot, "a_set_fee": set_fee_pct}[typ]
+        card, markup = panel_user(uid, fn(target, text, uid))
+        return await safe_send(bot, uid, card, markup)
     if typ == "a_wiz":
         return await _wizard_step(bot, uid, aw, text)
     if typ == "a_sig_valid":

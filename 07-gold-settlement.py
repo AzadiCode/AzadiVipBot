@@ -235,6 +235,8 @@ def dashboard() -> dict:
 
 def purge_old_videos() -> int:
     """سیاست نگهداری ویدئو: شناسه فایل پس از video_keep_days از بررسی حذف می‌شود (رکورد و نتیجه می‌ماند)."""
+    if cfg()["video_keep_days"] <= 0:                    # ۰ = ویدئوها برای همیشه می‌مانند
+        return 0
     limit = iso(utcnow() - timedelta(days=cfg()["video_keep_days"]))
     n = 0
     for v in storage.validations.find({"status": {"$in": ["approved", "rejected"]}, "file_id": {"$ne": None}}):

@@ -25,6 +25,8 @@ def cfg() -> dict:
         # مهاجرت تنظیم قدیمی: گروه بالاتر از ۵۰۰ دلار اکنون نرخ پیش‌فرض قطعی ۱۰٪ دارد.
         if vals.get("fee_pct_high") is None:
             vals["fee_pct_high"] = 10.0
+        if vals.get("fee_pct_top") is None:
+            vals["fee_pct_top"] = 7.0
         _settings_cache.update(at=time.time(), v=vals)
     return dict(_settings_cache["v"])
 
@@ -302,9 +304,9 @@ def group_label(key) -> str:
         a, b = _lotfmt(s["fee_lot_tier1_max"]), _lotfmt(s["fee_lot_tier2_max"])
         labels = {"low": f"لات تا {a}", "mid": f"لات بیشتر از {a} تا {b}", "high": f"لات بیشتر از {b}"}
     else:
-        a, b = s["fee_tier1_max"], s["fee_tier2_max"]
+        a, b, c = s["fee_tier1_max"], s["fee_tier2_max"], s["fee_tier3_max"]
         labels = {"low": f"موجودی کمتر از {a:g} دلار", "mid": f"موجودی {a:g} تا {b:g} دلار",
-                  "high": f"موجودی بالاتر از {b:g} دلار"}
+                  "high": f"موجودی {b:g} تا {c:g} دلار", "top": f"موجودی {c:g} دلار و بالاتر"}
     return _latin_digits(labels.get(key, "—"))
 
 
@@ -312,7 +314,7 @@ def fee_tiers_text() -> str:
     """خطوط نرخ کارمزد برای متن قوانین/ثبت‌نام، مطابق تنظیمات فعلی."""
     s = cfg()
     out = []
-    for key in ("low", "mid", "high"):
+    for key in (("low", "mid", "high") if s.get("fee_basis") == "lot" else ("low", "mid", "high", "top")):
         pct = s.get(f"fee_pct_{key}")
         out.append(f"— {group_label(key)}: {_latin_digits(fmt_pct(pct)) if pct is not None else '—'}")
     return "\n".join(out)
@@ -394,6 +396,11 @@ def reg_consent(uid: int) -> dict:
         pass
     return patch_user(uid, reg_step="done", validation="pending",
                       consent_version=CONSENT_VERSION, submitted_at=now_iso())
+
+def latest_video(uid: int) -> Optional[dict]:
+    """آخرین ویدئوی ثبت‌شده‌ی عضو (با هر وضعیتی)؛ ویدئوها هیچ‌وقت منقضی نمی‌شوند."""
+    vs = [v for v in storage.validations.find({"uid": uid}) if v.get("file_id")]
+    return max(vs, key=lambda v: v.get("submitted_at") or "") if vs else None
 
 def latest_validation(uid: int, status: str = None) -> Optional[dict]:
     flt = {"uid": uid}

@@ -83,18 +83,22 @@ def sync_fees(actor: int = 0) -> dict:
 
 
 def migrate_fee_basis() -> None:
-    """یک‌بار در اولین اجرا بعد از به‌روزرسانی؛ برای اجرای دوباره از /syncfees استفاده کن."""
+    """
+    یک‌بار: تنظیمات ذخیره‌شده‌ی قدیمی (مبنای لات، پله‌ها، درصدها، سقف نسبی لات و نگهداری ویدئو) پاک می‌شوند
+    تا پیش‌فرض‌های جدید (۴ پله‌ی موجودی) اعمال شوند.
+    به هیچ عضوی دست نمی‌زند: لات و نرخ فعلی اعضای قبلی همان می‌ماند تا ادمین بازبینی (/recheck) کند.
+    """
     try:
-        if os.environ.get("FEE_AUTO_MIGRATE", "1").strip() == "0":
-            log.info("[fee-migrate] FEE_AUTO_MIGRATE=0 — اجرای خودکار خاموش است؛ بعد از تنظیم عددها /syncfees را بزن")
+        key = "migration:fee_balance_v3"
+        if storage.settings.get({"key": key}):
             return
-        if storage.settings.get({"key": FEE_MIGRATION_KEY}):
-            return
-        rep = sync_fees(actor=0)
-        storage.settings.upsert({"key": FEE_MIGRATION_KEY}, {"done_at": now_iso(), "report": {
-            k: (len(v) if isinstance(v, list) else v) for k, v in rep.items()}})
-        log.warning(f"[fee-migrate] بررسی: {rep['checked']} | لات هماهنگ‌شده: {rep['lot_adjusted']} | "
-                    f"نرخ فوری: {rep['fee_now']} | نرخ از فردا: {rep['fee_scheduled']} | "
-                    f"نرخ دستی دست‌نخورده: {len(rep['custom'])} | لات خارج از محدوده با سابقه: {len(rep['out_of_range'])}")
+        doc = storage.settings.get({"key": "main"}) or {}
+        values = dict(doc.get("values", {}))
+        for k in ("fee_basis", "fee_tier1_max", "fee_tier2_max", "fee_pct_low", "fee_pct_mid", "fee_pct_high",
+                  "lot_min", "lot_max", "lot_min_per_1000", "lot_max_per_1000", "video_keep_days"):
+            values.pop(k, None)
+        storage.settings.upsert({"key": "main"}, {"values": values})
+        storage.settings.upsert({"key": key}, {"done_at": now_iso()})
+        log.warning("[fee-migrate] پله‌های جدید موجودی/لات/کارمزد فعال شد؛ اعضای قبلی دست‌نخورده ماندند")
     except Exception:
-        log.exception("[fee-migrate] هماهنگ‌سازی نرخ‌ها ناموفق بود (ربات ادامه می‌دهد)")
+        log.exception("[fee-migrate] ناموفق (ربات ادامه می‌دهد)")

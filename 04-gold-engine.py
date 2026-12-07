@@ -81,10 +81,12 @@ def fee_group(balance, s: dict, lot=None) -> dict:
     b = _D(balance)
     if b < _D(s["fee_tier1_max"]):
         key, pct = "low", s["fee_pct_low"]
-    elif b <= _D(s["fee_tier2_max"]):
+    elif b < _D(s["fee_tier2_max"]):
         key, pct = "mid", s["fee_pct_mid"]
+    elif b < _D(s["fee_tier3_max"]):
+        key, pct = "high", s["fee_pct_high"]
     else:
-        key, pct = "high", s.get("fee_pct_high")
+        key, pct = "top", s["fee_pct_top"]
     return {"key": key, "pct": None if pct is None else _D(pct)}
 
 
@@ -104,6 +106,9 @@ def lot_bounds_for_balance(balance, s: dict):
     حداقل رو به بالا و حداکثر رو به پایین گرد می‌شود. حساب‌های خیلی کوچک همیشه حداقل lot_min را دارند
     (سقف هیچ‌وقت از lot_min پایین‌تر نمی‌رود) و حداقل هیچ‌وقت از حداکثر بیشتر نمی‌شود.
     """
+    if s.get("fee_basis", "balance") != "lot":          # مبنای جدید: محدوده‌ی لات هر پله‌ی موجودی
+        n = {"low": 1, "mid": 2, "high": 3, "top": 4}[fee_group(balance, s)["key"]]
+        return _D(s[f"lot_t{n}_min"]), _D(s[f"lot_t{n}_max"])
     step, lot_min = _D(s["lot_step"]), _D(s["lot_min"])
     hi = lot_max_for_balance(balance, s)
     lo = lot_min
@@ -129,8 +134,12 @@ def validate_lot(lot, balance, s: dict):
     lot = _D(lot)
     if lot <= 0:
         return "err_lot_invalid", {}
-    if lot < _D(s["lot_min"]) or lot > _D(s["lot_max"]):
-        return "err_lot_range", {"lot_min": _lotfmt(s["lot_min"]), "lot_max": _lotfmt(s["lot_max"])}
+    if s.get("fee_basis", "balance") != "lot":
+        g_min, g_max = _D(s["lot_t1_min"]), _D(s["lot_t4_max"])
+    else:
+        g_min, g_max = _D(s["lot_min"]), _D(s["lot_max"])
+    if lot < g_min or lot > g_max:
+        return "err_lot_range", {"lot_min": _lotfmt(g_min), "lot_max": _lotfmt(g_max)}
     if lot % _D(s["lot_step"]) != 0:
         return "err_lot_step", {"lot_step": _lotfmt(s["lot_step"])}
     lo, hi = lot_bounds_for_balance(balance, s)
