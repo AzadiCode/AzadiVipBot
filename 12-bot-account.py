@@ -219,15 +219,29 @@ def _week_summary_text(mon: date, sigs: list) -> str:
 def _day_summary_text(day: date, sigs: list) -> str:
     st = _week_stats(sigs)
     lines = []
+    rr_total = Decimal(0)
+    rr_count = 0
     for s in sigs:
         kind = _sig_kind(s)
-        pips = ("اوردر کنسل شد" if kind == "cancel" else
-                (f"{fmt_pips(s['exit_pips'], signed=True)} پیپ" if s.get("exit_pips") is not None else "—"))
+        if kind == "cancel":
+            continue
+        exit_pips = s.get("exit_pips")
+        if exit_pips is not None and D(str(exit_pips)) == 0:
+            pips = "0 پیپ (ریسک‌فری شده)"
+        else:
+            pips = f"{fmt_pips(exit_pips, signed=True)} پیپ" if exit_pips is not None else "—"
+        if s.get("exit_rr") is not None:
+            rr_total += D(str(s["exit_rr"]))
+            rr_count += 1
         lines.append(t("weekly_signal", sid=s["sid"], symbol=s.get("symbol") or "XAUUSD",
                        direction=DIRECTION_FA[s["direction"]], pips=pips))
     date_text = _latin_digits(jalali_str(day.isoformat()))
     head = t("weekly_day_head", day=_WDAYS[day.weekday()], date=date_text)
-    return head + "\n\n" + "\n".join(lines)
+    total = t("weekly_day_total", pips=fmt_pips(st["pips"], signed=True),
+              rr=f"{rr_total:+.1f}R" if rr_count else "—")
+    cancelled = t("weekly_cancelled_total", count=st["cancelled"]) if st["cancelled"] else ""
+    sections = [head, "\n".join(lines) if lines else "", total, cancelled]
+    return "\n\n".join(part for part in sections if part)
 
 
 async def show_weeks(update: Update, u: dict):

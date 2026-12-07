@@ -715,6 +715,8 @@ TEXTS = {
     ),
     "weekly_day_head": "<b>{day} | {date}</b>",
     "weekly_signal": "• {sid} | {symbol} {direction} | {pips}",
+    "weekly_day_total": "<b>مجموع نتیجه روز: {pips} پیپ | {rr}</b>",
+    "weekly_cancelled_total": "اوردرهای فعال نشده: {count}",
     "report_card": (
         "<b>✦ گزارش عملکرد | {day}</b>\n"
         "\n"
