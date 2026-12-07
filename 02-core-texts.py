@@ -23,6 +23,8 @@ def t(key: str, /, **kw) -> str:
     except KeyError:
         log.error(f"کلید متن ناموجود: {key}")
         tpl = TEXTS["err_generic"]
+    if key == "a_card_help" and "c_title" not in kw:
+        kw.update(card_help_values())
     if "{symbol}" in tpl and "symbol" not in kw:                  # امضای قدیمی (بدون نماد) = طلا
         kw["symbol"] = "XAUUSD"
     if "{lot_label}" in tpl and "lot_label" not in kw:
@@ -943,23 +945,32 @@ TEXTS = {
         "<code>/set card_lang en</code> — همه انگلیسی\n"
         "اگه با fa هم کارت انگلیسی بود، یعنی روی سرور فونت فارسی (دو فایل Vazirmatn کنار بقیه‌ی فایل‌ها) یا پکیج‌های arabic-reshaper و python-bidi نیست و کارت خودش انگلیسی می‌شه. علتش رو با /cardcheck ببین. نام برند (AZADI VIP) و واحد pips ثابت‌ان و با زبان عوض نمی‌شن.\n\n"
         "<b>◆ متن کارت اطلاعیه</b>\n"
-        "<code>/set card_notice_title سیگنال تازه</code> — عنوان بزرگ (حداکثر 28 نویسه)\n"
-        "<code>/set card_notice_note متن</code> — پیام وسط (حداکثر 170)\n"
+        "جلوی هر دستور، متنی که الان روی اون بخش کارته نوشته شده. با <code>-</code> هر کدوم به پیش‌فرض برمی‌گرده.\n\n"
+        "<code>/set card_notice_cap متن</code> — برچسب کوچک کنار لوگو، بالا چپ (حداکثر 24)\n"
+        "الان: «{c_cap}»\n\n"
+        "<code>/set card_notice_title سیگنال تازه</code> — عنوان بزرگ، وسط کارت (حداکثر 28)\n"
+        "الان: «{c_title}»\n\n"
+        "<code>/set card_notice_note متن</code> — پیام زیر عنوان (حداکثر 170)\n"
+        "الان: «{c_note}»\n\n"
         "<code>/set card_notice_cta متن</code> — دکمه‌ی طلایی (حداکثر 34)\n"
-        "<code>/set card_notice_warn متن</code> — هشدار قرمز پایین (حداکثر 190)\n"
-        "<code>/set card_notice_foot متن</code> — متن کوچک گوشه‌ی پایین (حداکثر 40)\n"
-        "<code>/set card_notice_cap متن</code> — برچسب کوچک کنار لوگو (حداکثر 24)\n"
-        "با مقدار <code>-</code> هر کدوم به متن پیش‌فرض برمی‌گرده.\n\n"
+        "الان: «{c_cta}»\n\n"
+        "<code>/set card_notice_warn متن</code> — هشدار قرمز پایین کارت (حداکثر 190)\n"
+        "الان: «{c_warn}»\n\n"
+        "<code>/set card_notice_foot متن</code> — خط کوچک پایین-راست، زیر خط برند (حداکثر 40)\n"
+        "الان: «{c_foot}»\n\n"
         "<b>◆ متن پست کانال</b>\n"
         "<code>/set channel_notice_text سیگنال {{sid}} ثبت شد؛ تا {{valid_until}} از ربات بگیرید</code>\n"
         "جایگزین‌ها: {{sid}} شناسه، {{symbol}} نماد، {{valid_until}} پایان مهلت، {{minutes}} مدت مهلت. برای خط جدید <code>\\n</code> بنویس. حداکثر 700 نویسه؛ <code>-</code> = پیش‌فرض.\n\n"
         "<b>◆ ظاهر کارت</b>\n"
         "<code>/set auto_card 0</code> — خاموش‌کردن کارت خودکار (1 = روشن)\n"
         "<code>/set card_logo 0</code> لوگو · <code>/set card_watermark 0</code> واترمارک · <code>/set card_frame 0</code> قاب طلایی\n"
-        "<b>◆ متن پایین کارت سیگنال</b>\n"
-        "<code>/set card_footer @آیدی_کانال · لینک عضویت رایگان در بایو</code> — خط بزرگ پایین-راست به‌جای AZADI VIP (حداکثر 60؛ <code>-</code> = نام برند)\n"
-        "<code>/set card_sig_note متن</code> — خط کوچک زیرش به‌جای «سیگنال مرجع · معامله ریسک دارد» (حداکثر 60؛ <code>-</code> = پیش‌فرض)\n"
-        "<code>/set card_valid_label مهلت ورود تا</code> — برچسب پایین-چپ به‌جای «اعتبار تا» (حداکثر 20؛ <code>-</code> = پیش‌فرض)\n"
+        "\n<b>◆ متن پایین کارت</b>\n"
+        "<code>/set card_footer @آیدی_کانال · لینک عضویت رایگان در بایو</code> — خط بزرگ پایین-راست، روی هر دو کارت (اطلاعیه و سیگنال) (حداکثر 60؛ <code>-</code> = نام برند)\n"
+        "الان: «{c_footer}»\n\n"
+        "<code>/set card_valid_label مهلت ورود تا</code> — برچسب پایین-چپ کنار ساعت، روی هر دو کارت (حداکثر 20)\n"
+        "الان: «{c_valid}»\n\n"
+        "<code>/set card_sig_note متن</code> — خط کوچک زیر خط برند، فقط روی کارت سیگنال (حداکثر 60)\n"
+        "الان: «{c_signote}»\n\n"
         "برای روشن/خاموش می‌تونی 1 و 0 یا بله و خیر بنویسی."
     ),
     "a_cardcheck": (

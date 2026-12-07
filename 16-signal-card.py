@@ -113,6 +113,21 @@ def card_persian_ok() -> bool:
     return bool(CARD_AVAILABLE and _card_find_file(_CARD_FA_REG) and _card_shaper()[0])
 
 
+def card_help_values() -> dict:
+    """متن فعلی هر بخش کارت (سفارشی‌شده یا پیش‌فرض) برای نمایش در /cardhelp."""
+    c = cfg()
+    lang = c.get("card_lang") if c.get("card_lang") in _CARD_TXT else "mix"
+    N, L = _CARD_NOTICE[lang], _CARD_TXT[lang]
+
+    def cur(key, default):
+        return str(c.get(key) or "").strip() or default
+    return {"c_cap": cur("card_notice_cap", N["cap"]), "c_title": cur("card_notice_title", N["title"]),
+            "c_note": cur("card_notice_note", N["note"]), "c_cta": cur("card_notice_cta", N["cta"]),
+            "c_warn": cur("card_notice_warn", N["warn"]), "c_foot": cur("card_notice_foot", N["foot"]),
+            "c_footer": cur("card_footer", "AZADI VIP"), "c_valid": cur("card_valid_label", L["valid"]),
+            "c_signote": cur("card_sig_note", L["note"])}
+
+
 def card_diag() -> dict:
     """وضعیت لازمه‌ی کارت فارسی روی همین سرور (برای /cardcheck): Pillow، فونت، و راه شکل‌دهی حروف."""
     def _has(mod):
