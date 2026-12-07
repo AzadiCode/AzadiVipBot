@@ -714,9 +714,9 @@ TEXTS = {
         "برای مشاهده جزئیات، روز موردنظرت رو انتخاب کن."
     ),
     "weekly_day_head": "<b>{day} | {date}</b>",
-    "weekly_signal": "• {sid} | {symbol} {direction} | {pips}",
-    "weekly_day_total": "<b>مجموع نتیجه روز: {pips} پیپ | {rr}</b>",
-    "weekly_cancelled_total": "اوردرهای فعال نشده: {count}",
+    "weekly_signal": "• {sid} | {symbol} {direction} | {pips} | {rr}",
+    "weekly_day_total": "<b>مجموع نتیجه روز: {pips} پیپ</b>",
+    "weekly_cancelled_total": "اوردرهای فعال نشده: {count} (از لیست حذف شده‌اند)",
     "report_card": (
         "<b>✦ گزارش عملکرد | {day}</b>\n"
         "\n"
