@@ -709,17 +709,12 @@ TEXTS = {
     "weekly_title": "<b>✦ نتایج هفتگی سیگنال‌ها</b>\n\nبرای مشاهده‌ی نتیجه، هفته‌ی موردنظرت رو انتخاب کن.",
     "weekly_empty": "هنوز نتیجه‌ای برای نمایش ثبت نشده.",
     "weekly_head": (
-        "<b>نتایج هفته | {range}</b>\n\n"
-        "تعداد: {count}  |  حد سود: {wins}  |  حد ضرر: {losses}\n"
+        "<b>نتیجه هفته | {range}</b>\n\n"
         "<b>مجموع نتیجه: {pips} پیپ</b>\n\n"
-        "روز موردنظر رو انتخاب کن."
+        "برای مشاهده جزئیات، روز موردنظرت رو انتخاب کن."
     ),
-    "weekly_day_head": (
-        "<b>{day} | {date}</b>\n"
-        "تعداد: {count}  |  حد سود: {wins}  |  حد ضرر: {losses}\n"
-        "<b>مجموع نتیجه: {pips} پیپ</b>"
-    ),
-    "weekly_signal": "• {sid} | {symbol} {direction} | {result} | پیپ: {pips}",
+    "weekly_day_head": "<b>{day} | {date}</b>",
+    "weekly_signal": "• {sid} | {symbol} {direction} | {pips} پیپ",
     "report_card": (
         "<b>✦ گزارش عملکرد | {day}</b>\n"
         "\n"

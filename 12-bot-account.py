@@ -208,9 +208,9 @@ def signal_weeks(limit: int = 8) -> list:
 
 def _week_summary_text(mon: date, sigs: list) -> str:
     st = _week_stats(sigs)
-    return t("weekly_head", range=_week_range(mon), count=st["count"],
-             wins=st["wins"], losses=st["losses"],
-             pips=fmt_pips(st["pips"], signed=True))
+    week_range = _week_range(mon)
+    # _week_range already converts Gregorian dates to Jalali; t() keeps digits Latin.
+    return t("weekly_head", range=week_range, pips=fmt_pips(st["pips"], signed=True))
 
 
 def _day_summary_text(day: date, sigs: list) -> str:
@@ -218,13 +218,12 @@ def _day_summary_text(day: date, sigs: list) -> str:
     lines = []
     for s in sigs:
         kind = _sig_kind(s)
-        result = outcome_label(s) if s.get("outcome") else SIGNAL_FA.get(s["status"], "—")
         pips = fmt_pips(s["exit_pips"], signed=True) if s.get("exit_pips") is not None and kind != "cancel" else "—"
         lines.append(t("weekly_signal", sid=s["sid"], symbol=s.get("symbol") or "XAUUSD",
-                       direction=DIRECTION_FA[s["direction"]], result=result, pips=pips))
-    return t("weekly_day_head", day=_WDAYS[day.weekday()], date=jalali_str(day),
-             count=st["count"], wins=st["wins"], losses=st["losses"],
-             pips=fmt_pips(st["pips"], signed=True)) + "\n\n" + "\n".join(lines)
+                       direction=DIRECTION_FA[s["direction"]], pips=pips))
+    date_text = jalali_str(day)
+    head = t("weekly_day_head", day=_WDAYS[day.weekday()], date=date_text)
+    return head + "\n\n" + "\n".join(lines)
 
 
 async def show_weeks(update: Update, u: dict):
@@ -234,7 +233,9 @@ async def show_weeks(update: Update, u: dict):
         return await show(update, t("weekly_empty"), kb(*back))
     rows = []
     for mon, sigs in weeks:
-        label = _latin_digits(f"هفته | {_week_range(mon)}")
+        week_range = _week_range(mon)
+        label = f"هفته | {week_range}"
+        BTN_STYLE_BY_LABEL[label] = "primary"
         rows.append([(label, f"wk:{mon.isoformat()}")])
     await show(update, t("weekly_title"), kb(*rows, *back))
 
@@ -252,7 +253,9 @@ async def show_week(update: Update, u: dict, key: str):
     days = sorted({date.fromisoformat(s["day"]) for s in sigs})
     rows = []
     for day in days:
-        label = _latin_digits(f"{_WDAYS[day.weekday()]} | {jalali_str(day)}")
+        date_text = jalali_str(day)
+        label = f"{_WDAYS[day.weekday()]} | {date_text}"
+        BTN_STYLE_BY_LABEL[label] = "primary"
         rows.append([(label, f"wkd:{day.isoformat()}")])
     rows.extend([[(BTN["weekly"], "m:wk")],
                  [(BTN["signals_menu"], "m:signals_menu")],
