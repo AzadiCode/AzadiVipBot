@@ -175,6 +175,28 @@ class Texts(BtcBase):
             gp.set_draft_price(g["sid"], OWNER, 97250)
 
 
+class CardTexts(BtcBase):
+    def test_signal_card_bottom_texts_are_settable_and_resettable(self):
+        gp = self.gp
+        s = self.btc_signal()
+        gp.set_setting("card_footer", "@mychannel · لینک عضویت رایگان در بایو", OWNER)
+        gp.set_setting("card_sig_note", "ریسک با خودته", OWNER)
+        gp.set_setting("card_valid_label", "مهلت ورود تا", OWNER)
+        d = gp.card_data(s, with_prices=True)
+        self.assertEqual((d["footer"], d["sig_note"], d["valid_label"]),
+                         ("@mychannel · لینک عضویت رایگان در بایو", "ریسک با خودته", "مهلت ورود تا"))
+        if gp.CARD_AVAILABLE:
+            self.assertTrue(gp.render_card(d).startswith(b"\x89PNG"))
+        for k in ("card_footer", "card_sig_note", "card_valid_label"):
+            gp.set_setting(k, "-", OWNER)
+        d = gp.card_data(s, with_prices=True)
+        self.assertEqual((d["footer"], d["sig_note"], d["valid_label"]), ("", "", ""))
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("card_valid_label", "x" * 21, OWNER)
+        with self.assertRaises(gp.GoldError):
+            gp.set_setting("card_footer", "x" * 61, OWNER)
+
+
 class AdminFlow(T.BotBase):
     def test_newsignal_command_with_btc_line_and_wizard(self):
         gp = self.gp
