@@ -218,7 +218,7 @@ BTN_STYLE = {
     "start_reg": "success", "resume_reg": "success", "accept": "success", "reset_reg": "danger", "get_signal": "success",
     "pay_claim": "success", "a_approve": "success", "a_publish": "success", "a_paid": "success", "a_yes": "success",
     "a_settle_yes": "success",
-    "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger",
+    "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger", "a_back": "danger",
     "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger", "a_cancel_limit": "danger", "a_activate": "success", "a_riskfree": "primary", "a_confirm_run": "success",
     "rules": "primary", "view_receipt": "primary", "signals_menu": "primary", "performance_menu": "primary",
     "help_menu": "primary", "archive": "primary", "weekly": "success", "report": "primary", "invoice": "primary",

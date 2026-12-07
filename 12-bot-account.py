@@ -232,7 +232,7 @@ def _day_summary_text(day: date, sigs: list) -> str:
 
 async def show_weeks(update: Update, u: dict):
     weeks = signal_weeks(8)
-    back = [[(BTN["signals_menu"], "m:signals_menu")], menu_button()]
+    back = [[(BTN["a_back"], "m:signals_menu")], menu_button()]
     if not weeks:
         return await show(update, t("weekly_empty"), kb(*back))
     rows = []
@@ -250,7 +250,7 @@ async def show_week(update: Update, u: dict, key: str):
     except ValueError:
         return await show_weeks(update, u)
     sigs = next((x for m, x in signal_weeks(60) if m == mon), [])
-    markup = kb([(BTN["weekly"], "m:wk")], [(BTN["signals_menu"], "m:signals_menu")], menu_button())
+    markup = kb([(BTN["a_back"], "m:wk")], menu_button())
     if not sigs:
         return await show(update, t("weekly_empty"), markup)
 
@@ -261,9 +261,7 @@ async def show_week(update: Update, u: dict, key: str):
         label = f"{_WDAYS[day.weekday()]} | {date_text}"
         BTN_STYLE_BY_LABEL[label] = "primary"
         rows.append([(label, f"wkd:{day.isoformat()}")])
-    rows.extend([[(BTN["weekly"], "m:wk")],
-                 [(BTN["signals_menu"], "m:signals_menu")],
-                 menu_button()])
+    rows.extend([[(BTN["a_back"], "m:wk")], menu_button()])
     await show(update, _week_summary_text(mon, sigs), kb(*rows))
 
 
@@ -276,7 +274,8 @@ async def show_week_day(update: Update, u: dict, key: str):
         return await show_weeks(update, u)
     sigs = [s for s in storage.signals.find({"status": {"$in": ["published", "closed", "cancelled"]}})
             if s.get("day") == day.isoformat() and s.get("day", "") >= _WEEKLY_CUTOFF.isoformat()]
-    markup = kb([(BTN["weekly"], "m:wk")], [(BTN["signals_menu"], "m:signals_menu")], menu_button())
+    previous_week = day - timedelta(days=day.weekday())
+    markup = kb([(BTN["a_back"], f"wk:{previous_week.isoformat()}")], menu_button())
     if not sigs:
         return await show(update, t("weekly_empty"), markup)
     await show(update, _day_summary_text(day, sigs), markup)
