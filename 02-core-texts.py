@@ -95,6 +95,7 @@ BTN = {
     "performance_menu": "عملکرد و تسویه",
     "help_menu": "راهنما و پشتیبانی",
     "archive": "آرشیو سیگنال‌ها",
+    "weekly": "نتایج هفتگی سیگنال‌ها",
     "report": "گزارش عملکرد",
     "invoice": "صورت‌حساب‌ها",
     "send_video": "ارسال اسکرین رکورد",
@@ -220,7 +221,7 @@ BTN_STYLE = {
     "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger",
     "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger", "a_cancel_limit": "danger", "a_activate": "success", "a_riskfree": "primary", "a_confirm_run": "success",
     "rules": "primary", "view_receipt": "primary", "signals_menu": "primary", "performance_menu": "primary",
-    "help_menu": "primary", "archive": "primary", "report": "primary", "invoice": "primary",
+    "help_menu": "primary", "archive": "primary", "weekly": "success", "report": "primary", "invoice": "primary",
     "send_video": "primary", "recheck": "primary", "active_signals": "primary",
     "support": "primary", "report_issue": "primary", "req_lot": "primary", "req_balance": "primary",
     "a_recheck": "primary", "a_evidence": "primary", "a_new_signal": "primary", "a_close_sig": "primary",
@@ -673,7 +674,7 @@ TEXTS = {
     "signals_menu": (
         "<b>✦ سیگنال‌ها و آرشیو</b>\n"
         "\n"
-        "سیگنال‌های فعال و سابقه‌ی مشارکت‌هات رو از اینجا ببین."
+        "سیگنال‌های فعال، سابقه‌ی مشارکت‌هات و نتایج هفتگی همه‌ی سیگنال‌ها رو از اینجا ببین."
     ),
     "performance_menu": (
         "<b>✦ عملکرد و تسویه</b>\n"
@@ -705,6 +706,37 @@ TEXTS = {
     "archive_empty": "○ هنوز مشارکتی برات ثبت نشده. سیگنال‌های اختصاصی از طریق اعلان‌های کانال در دسترس قرار می‌گیرن.",
     "archive_line": "• {day}  |  {sid}  |  {direction}  |  {result}",
     "archive_open": "در انتظار نتیجه نهایی",
+    "weekly_title": (
+        "<b>✦ نتایج هفتگی سیگنال‌ها</b>\n"
+        "\n"
+        "برای دیدن نتیجه‌ی کامل و شفاف تک‌تک سیگنال‌های هر هفته، روی همون هفته بزن.\n"
+        "\n"
+        "◆ دکمه‌ی سبز: هفته با سود پیپی\n"
+        "◆ دکمه‌ی قرمز: هفته با زیان پیپی\n"
+        "◆ دکمه‌ی آبی: هفته‌ی خنثی یا در جریان"
+    ),
+    "weekly_empty": "○ هنوز سیگنالی برای نمایش نتایج هفتگی ثبت نشده.",
+    "weekly_head": (
+        "<b>✦ نتایج هفته | {range}</b>\n"
+        "<b>{first} تا {last}</b>\n"
+        "\n"
+        "◆ تعداد سیگنال‌ها: {count}\n"
+        "◆ ✓ موفق: {wins}\n"
+        "◆ ✕ ناموفق: {losses}\n"
+        "◆ ◇ روی نقطه‌ی ورود: {flat}\n"
+        "◆ ✕ لغوشده: {cancelled}\n"
+        "◆ ● در جریان: {open}\n"
+        "◆ نرخ موفقیت: {rate}\n"
+        "◆ <b>مجموع پیپ: {pips}</b>"
+    ),
+    "weekly_signal": (
+        "<b>◆ {wday} {date} | {sid}</b>\n"
+        "{symbol}  |  {direction}\n"
+        "ورود: {entry}  |  حد ضرر: {sl}\n"
+        "اهداف: {tps}\n"
+        "نتیجه: {result}\n"
+        "خروج: {exit_price}  |  پیپ: {pips}  |  ریوارد: {rr}"
+    ),
     "report_card": (
         "<b>✦ گزارش عملکرد | {day}</b>\n"
         "\n"

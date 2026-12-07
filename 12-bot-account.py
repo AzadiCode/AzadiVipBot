@@ -37,7 +37,7 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
 
     if data == "m:signals_menu":
         return await show(update, t("signals_menu"),
-                          kb([(BTN["active_signals"], "m:sigs"), (BTN["archive"], "m:arch")], menu_button()))
+                          kb([(BTN["weekly"], "m:wk")], [(BTN["active_signals"], "m:sigs"), (BTN["archive"], "m:arch")], menu_button()))
     if data == "m:performance_menu":
         return await show(update, t("performance_menu"),
                           kb([(BTN["report"], "m:rep"), (BTN["invoice"], "m:inv")], menu_button()))
@@ -47,6 +47,10 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await show_active_signals(update, u)
     if data == "m:arch":
         return await show_archive(update, u)
+    if data == "m:wk":
+        return await show_weeks(update, u)
+    if data.startswith("wk:"):
+        return await show_week(update, u, data[3:])
     if data == "m:rep":
         return await show_report(update, u)
     if data == "m:inv":
@@ -149,6 +153,109 @@ async def show_archive(update: Update, u: dict):
     rows = [[(f"{BTN['view_receipt']} {p['signal_id']}", f"sig:{p['signal_id']}")] for p in parts[:5]]
     await show(update, t("archive_title", lines=Raw("\n".join(lines))),
                kb(*rows, [(BTN["active_signals"], "m:sigs")], [(BTN["signals_menu"], "m:signals_menu")], menu_button()))
+
+# ══════════════════════════════════════════════════════════════════════
+# نتایج هفتگی سیگنال‌ها (برای همه‌ی اعضا؛ جدا از «آرشیو» که مشارکت‌های شخصی است)
+# هفته = دوشنبه تا جمعه؛ هر هفته یک دکمه‌ی رنگی (سبز سود / قرمز زیان / آبی خنثی)
+# ══════════════════════════════════════════════════════════════════════
+_JMONTHS = ("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
+_WDAYS = ("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یک‌شنبه")      # اندیس = date.weekday()
+
+def _week_range(mon: date) -> str:
+    a, b = gregorian_to_jalali(mon.year, mon.month, mon.day), None
+    fri = mon + timedelta(days=4)
+    b = gregorian_to_jalali(fri.year, fri.month, fri.day)
+    if a[1] == b[1]:
+        return f"{a[2]} تا {b[2]} {_JMONTHS[a[1] - 1]}"
+    return f"{a[2]} {_JMONTHS[a[1] - 1]} تا {b[2]} {_JMONTHS[b[1] - 1]}"
+
+def _sig_kind(s: dict) -> str:
+    o = s.get("outcome")
+    if s.get("status") == "cancelled" or o in ("limit_cancelled", "cancelled"):
+        return "cancel"
+    if s.get("status") != "closed":
+        return "open"
+    if o in ("target", "profit"):
+        return "win"
+    if o in ("stop_loss", "loss"):
+        return "loss"
+    return "flat"
+
+def _week_stats(sigs: list) -> dict:
+    kinds = [_sig_kind(s) for s in sigs]
+    pips = sum((D(str(s["exit_pips"])) for s in sigs if s.get("exit_pips") is not None and _sig_kind(s) != "cancel"), Decimal(0))
+    wins, losses = kinds.count("win"), kinds.count("loss")
+    decided = wins + losses + kinds.count("flat")
+    return {"count": len(sigs), "wins": wins, "losses": losses, "flat": kinds.count("flat"),
+            "cancelled": kinds.count("cancel"), "open": kinds.count("open"), "pips": pips,
+            "rate": f"{round(wins * 100 / decided)}%" if decided else "—"}
+
+def signal_weeks(limit: int = 8) -> list:
+    """[(دوشنبه‌ی هفته, [سیگنال‌ها به ترتیب انتشار])] از جدید به قدیم."""
+    weeks = {}
+    for s in storage.signals.find({"status": {"$in": ["published", "closed", "cancelled"]}}, sort=("published_at", 1)):
+        try:
+            d = date.fromisoformat(s["day"])
+        except (KeyError, ValueError, TypeError):
+            continue
+        weeks.setdefault(d - timedelta(days=d.weekday()), []).append(s)
+    return sorted(weeks.items(), key=lambda kv: kv[0], reverse=True)[:limit]
+
+def _week_signal_text(s: dict) -> str:
+    d = date.fromisoformat(s["day"])
+    kind = _sig_kind(s)
+    result = outcome_label(s) if s.get("outcome") else SIGNAL_FA.get(s["status"], "—")
+    pips = fmt_pips(s["exit_pips"], signed=True) if s.get("exit_pips") is not None and kind != "cancel" else "—"
+    rr = f"{D(str(s['exit_rr'])):+.1f}R" if s.get("exit_rr") is not None and kind != "cancel" else "—"
+    return t("weekly_signal", wday=_WDAYS[d.weekday()], date=jalali_str(s["day"]), sid=s["sid"],
+             symbol=s.get("symbol") or "XAUUSD", direction=DIRECTION_FA[s["direction"]],
+             entry=fmt_price(s["entry"]), sl=fmt_price(s["sl"]), tps=" / ".join(fmt_price(x) for x in s["tps"]),
+             result=result, exit_price=fmt_price(s["exit_price"]) if s.get("exit_price") else "—", pips=pips, rr=rr)
+
+def week_pages(mon: date, sigs: list) -> list:
+    """متن هفته، تکه‌تکه (هر تکه زیر ۳۸۰۰ کاراکتر تا از سقف تلگرام رد نشود)."""
+    st = _week_stats(sigs)
+    fri = mon + timedelta(days=4)
+    head = t("weekly_head", range=_week_range(mon), first=_WDAYS[0], last=_WDAYS[4], count=st["count"], wins=st["wins"],
+             losses=st["losses"], flat=st["flat"], cancelled=st["cancelled"], open=st["open"], rate=st["rate"],
+             pips=fmt_pips(st["pips"], signed=True))
+    pages, cur = [], head
+    for s in sigs:
+        block = _week_signal_text(s)
+        if len(cur) + len(block) + 2 > 3800:
+            pages.append(cur)
+            cur = block
+        else:
+            cur += "\n\n" + block
+    pages.append(cur)
+    return pages
+
+async def show_weeks(update: Update, u: dict):
+    weeks = signal_weeks(8)
+    back = [[(BTN["signals_menu"], "m:signals_menu")], menu_button()]
+    if not weeks:
+        return await show(update, t("weekly_empty"), kb(*back))
+    rows = []
+    for mon, sigs in weeks:
+        pips = _week_stats(sigs)["pips"]
+        label = _latin_digits(f"هفته | {_WDAYS[0]} تا {_WDAYS[4]} | {_week_range(mon)}")
+        BTN_STYLE_BY_LABEL[label] = "success" if pips > 0 else "danger" if pips < 0 else "primary"
+        rows.append([(label, f"wk:{mon.isoformat()}")])
+    await show(update, t("weekly_title"), kb(*rows, *back))
+
+async def show_week(update: Update, u: dict, key: str):
+    try:
+        mon = date.fromisoformat(key)
+    except ValueError:
+        return await show_weeks(update, u)
+    sigs = next((x for m, x in signal_weeks(60) if m == mon), [])
+    markup = kb([(BTN["weekly"], "m:wk")], [(BTN["signals_menu"], "m:signals_menu")], menu_button())
+    if not sigs:
+        return await show(update, t("weekly_empty"), markup)
+    pages = week_pages(mon, sigs)
+    await show(update, pages[0], markup if len(pages) == 1 else None)
+    for i, pg in enumerate(pages[1:], 1):
+        await safe_send(update.get_bot(), update.effective_chat.id, pg, markup if i == len(pages) - 1 else None)
 
 async def show_report(update: Update, u: dict):
     uid = u["uid"]
