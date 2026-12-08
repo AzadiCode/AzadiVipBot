@@ -732,7 +732,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     if act == "rq":
         ok = p[1] == "y"
         r, eff = decide_request(p[2], uid, ok, "" if ok else "—")
-        key = "request_approved_dm" if ok else "request_rejected_dm"
+        key = ("request_approved_dm" if eff else "request_approved_now_dm") if ok else "request_rejected_dm"
         await safe_send(bot, r["uid"], t(key, kind=REQ_FA[r["type"]], day=eff or "—", note=t("request_note_default")))
         return await safe_send(bot, uid, t("a_request_done", rid=r["rid"], result=t("a_request_result_ok") if ok else t("a_request_result_no")),
                                kb(_nav("adm:cases")))

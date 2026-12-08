@@ -562,9 +562,14 @@ def set_lot(uid: int, lot, actor: int) -> dict:
         if follows_group and new_grp["pct"] is not None and \
                 (float(new_grp["pct"]) != float(u["fee_pct"]) or new_grp["key"] != u.get("fee_group")):
             changes.update(fee_pct=float(new_grp["pct"]), fee_group=new_grp["key"])
-    eff = _schedule_change(u, **changes) if u["validation"] == "approved" else None
-    if eff is None:
-        patch_user(uid, lot=float(n))
+    # تغییر لات فوری اعمال می‌شود (بدون زمان‌بندی برای روز بعد)
+    pc = dict(u.get("pending_change") or {})
+    for k in changes:
+        pc.pop(k, None)                      # تغییر در انتظارِ قدیمیِ همین کلیدها بی‌اثر شود
+    if set(pc) <= {"effective_day"}:
+        pc = None
+    patch_user(uid, pending_change=pc, **changes)
+    eff = None
     audit(actor, "member.lot", uid, {"lot": float(n), "effective_day": eff,
                                      "pct": changes.get("fee_pct")})
     return get_user(uid)
