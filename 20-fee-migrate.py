@@ -16,7 +16,7 @@ FEE_MIGRATION_KEY = "migration:fee_lot_v1"
 
 
 def _tier_pcts(s: dict) -> set:
-    return {float(s[k]) for k in ("fee_pct_low", "fee_pct_mid", "fee_pct_high") if s.get(k) is not None}
+    return {float(s[k]) for k in ("fee_pct_low", "fee_pct_mid", "fee_pct_high", "fee_pct_top") if s.get(k) is not None}
 
 
 def sync_fees(actor: int = 0) -> dict:

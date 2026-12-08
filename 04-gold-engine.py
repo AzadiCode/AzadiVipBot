@@ -65,8 +65,8 @@ def btc_equivalent_lot(base_lot, entry, sl, *, gold_contract, gold_stop_usd, btc
 def fee_group(balance, s: dict, lot=None) -> dict:
     """
     گروه کارمزدی. مبنا با تنظیم fee_basis تعیین می‌شود:
-      • lot (پیش‌فرض، وقتی لات داده شده): لات ≤ tier1 ⇒ low | ≤ tier2 ⇒ mid | بالاتر ⇒ high
-      • balance: موجودی < tier1 ⇒ low | ≤ tier2 ⇒ mid | بالاتر ⇒ high
+      • lot (وقتی لات داده شده): لات ≤ lot_tier1 ⇒ low | ≤ lot_tier2 ⇒ mid | ≤ lot_tier3 ⇒ high | بالاتر ⇒ top
+      • balance: موجودی < tier1 ⇒ low | < tier2 ⇒ mid | < tier3 ⇒ high | بالاتر ⇒ top
     اگر fee_basis=lot ولی لات هنوز مشخص نیست (مثلاً پیش از انتخاب لات)، از موجودی استفاده می‌شود.
     """
     if s.get("fee_basis", "balance") == "lot" and lot is not None:
@@ -75,8 +75,10 @@ def fee_group(balance, s: dict, lot=None) -> dict:
             key, pct = "low", s["fee_pct_low"]
         elif v <= _D(s.get("fee_lot_tier2_max", "0.30")):
             key, pct = "mid", s["fee_pct_mid"]
-        else:
+        elif v <= _D(s.get("fee_lot_tier3_max", "1.00")):
             key, pct = "high", s.get("fee_pct_high")
+        else:
+            key, pct = "top", s.get("fee_pct_top")
         return {"key": key, "pct": None if pct is None else _D(pct)}
     b = _D(balance)
     if b < _D(s["fee_tier1_max"]):

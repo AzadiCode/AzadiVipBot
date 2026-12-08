@@ -72,6 +72,8 @@ def set_setting(key: str, raw, actor: int):
             raise ValueError(f"حداکثر {_CLEARABLE_TEXT_SETTINGS[key]} نویسه")
         if key == "channel_link" and val and not re.match(r"^(https?://)?t\.me/\S+$|^@\w{4,}$", val):
             raise ValueError("لینک t.me یا @یوزرنیم کانال")
+        if key == "fee_basis" and val not in ("balance", "lot"):
+            raise ValueError("فقط balance یا lot")
         if key == "channel_post_mode" and val not in ("notice", "teaser"):
             raise ValueError("فقط notice یا teaser")
         if key == "card_lang" and val not in ("fa", "en", "mix"):
@@ -301,8 +303,9 @@ def group_label(key) -> str:
     """نام گروه کارمزدی مطابق مبنای فعلی (لات یا موجودی) و آستانه‌های تنظیم‌شده."""
     s = cfg()
     if s.get("fee_basis") == "lot":
-        a, b = _lotfmt(s["fee_lot_tier1_max"]), _lotfmt(s["fee_lot_tier2_max"])
-        labels = {"low": f"لات تا {a}", "mid": f"لات بیشتر از {a} تا {b}", "high": f"لات بیشتر از {b}"}
+        a, b, c = _lotfmt(s["fee_lot_tier1_max"]), _lotfmt(s["fee_lot_tier2_max"]), _lotfmt(s["fee_lot_tier3_max"])
+        labels = {"low": f"لات تا {a}", "mid": f"لات بیشتر از {a} تا {b}",
+                  "high": f"لات بیشتر از {b} تا {c}", "top": f"لات بیشتر از {c}"}
     else:
         a, b, c = s["fee_tier1_max"], s["fee_tier2_max"], s["fee_tier3_max"]
         labels = {"low": f"موجودی کمتر از {a:g} دلار", "mid": f"موجودی {a:g} تا {b:g} دلار",
@@ -314,7 +317,7 @@ def fee_tiers_text() -> str:
     """خطوط نرخ کارمزد برای متن قوانین/ثبت‌نام، مطابق تنظیمات فعلی."""
     s = cfg()
     out = []
-    for key in (("low", "mid", "high") if s.get("fee_basis") == "lot" else ("low", "mid", "high", "top")):
+    for key in ("low", "mid", "high", "top"):
         pct = s.get(f"fee_pct_{key}")
         out.append(f"— {group_label(key)}: {_latin_digits(fmt_pct(pct)) if pct is not None else '—'}")
     return "\n".join(out)

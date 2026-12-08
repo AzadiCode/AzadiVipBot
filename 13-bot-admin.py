@@ -484,6 +484,27 @@ def _setting_value(v) -> str:
         return t("a_word_yes") if v else t("a_word_no")
     return str(v)
 
+_SET_CHOICES = {"fee_basis": ["balance", "lot"], "card_lang": ["fa", "en", "mix"], "channel_post_mode": ["notice", "teaser"]}
+
+def _setting_default_arg(k: str) -> str:
+    d = SETTINGS_SCHEMA[k][1]
+    if isinstance(d, bool):
+        return "1" if d else "0"
+    if d is None or d == "":
+        return "-" if k in _CLEARABLE_TEXT_SETTINGS else "none"
+    return str(d)
+
+def setting_commands(k: str) -> str:
+    """دستورهای کاملِ یک تنظیم (قابل کپی)، همراه پیش‌فرض."""
+    typ, dflt = SETTINGS_SCHEMA[k][0], SETTINGS_SCHEMA[k][1]
+    da = _setting_default_arg(k)
+    if typ == "bool":
+        return (f"روشن: <code>/set {k} 1</code>" + (" (پیش‌فرض)" if da == "1" else "") +
+                f"\nخاموش: <code>/set {k} 0</code>" + (" (پیش‌فرض)" if da == "0" else ""))
+    if k in _SET_CHOICES:
+        return "\n".join(f"<code>/set {k} {c}</code>" + (" (پیش‌فرض)" if c == da else "") for c in _SET_CHOICES[k])
+    return f"تغییر: <code>/set {k} مقدار</code>\nپیش‌فرض: <code>/set {k} {_esc(da)}</code>"
+
 def settings_chunks(only: str = None, limit: int = 3000) -> list:
     """متن تنظیمات به چند پیام (هر کدام زیر سقف تلگرام)، گروه‌بندی‌شده؛ only = شناسه‌ی یک گروه."""
     s = cfg()
@@ -491,8 +512,18 @@ def settings_chunks(only: str = None, limit: int = 3000) -> list:
     for gid, title, hint, keys in _setting_groups():
         if only and gid != only:
             continue
-        lines = "\n\n".join(t("a_settings_line", key=k, value=_setting_value(t("a_start_photo_set") if k in ("welcome_photo", "referral_photo") and s[k] else s[k]), desc=SETTINGS_SCHEMA[k][2]) for k in keys)
-        blocks.append(t("a_settings_group", title=title, hint=hint, lines=Raw(lines)))
+        lines = [t("a_settings_line", key=k, value=_setting_value(t("a_start_photo_set") if k in ("welcome_photo", "referral_photo") and s[k] else s[k]),
+                   desc=SETTINGS_SCHEMA[k][2], cmds=Raw(setting_commands(k))) for k in keys]
+        parts, part, size = [], [], 0
+        for ln in lines:                                   # یک گروه بلند از سقف تلگرام رد نشود
+            if part and size + len(ln) + 2 > limit:
+                parts.append(part); part, size = [], 0
+            part.append(ln); size += len(ln) + 2
+        if part:
+            parts.append(part)
+        for i, p in enumerate(parts):
+            blocks.append(t("a_settings_group", title=title if i == 0 else f"{title} (ادامه)", hint=hint if i == 0 else "",
+                            lines=Raw("\n\n".join(p))))
     chunks, cur = [], ""
     for b in blocks:
         if cur and len(cur) + len(b) + 2 > limit:

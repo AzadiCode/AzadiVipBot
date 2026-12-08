@@ -1023,8 +1023,10 @@ TEXTS = {
         "<b>✦ تنظیمات سیستم</b>\n\n"
         "برای دیدن مقدار فعلی و توضیح هر تنظیم، یکی از این دستورها رو بفرست:\n\n{groups}\n\n"
         "همه‌ی گروه‌ها با هم: /settings\n"
-        "تغییر یه تنظیم: <code>/set کلید مقدار</code>\n"
-        "مثال: <code>/set card_lang fa</code>\n"
+        "هر تنظیم با دستور کامل و پیش‌فرضش نوشته شده؛ کپی کن و مقدار رو عوض کن.\n"
+        "مثال: <code>/set fee_pct_low 30</code>\n"
+        "حالت کارمزد بر پایه‌ی لات: <code>/set fee_basis lot</code>\n"
+        "حالت کارمزد بر پایه‌ی موجودی (پیش‌فرض): <code>/set fee_basis balance</code>\n"
         "راهنمای کارت و کانال: /cardhelp"
     ),
     "a_settings_group_line": "<code>/settings {gid}</code> — {title} ({count} تنظیم)",
@@ -1330,14 +1332,15 @@ TEXTS = {
 
     "a_settings_title": (
         "<b>✦ تنظیمات سیستم</b>\n\n"
-        "تغییر: <code>/set کلید مقدار</code>\n"
-        "مثال: <code>/set card_lang fa</code>\n"
-        "روشن/خاموش: 1 یا 0\n"
-        "خالی‌کردن یه مقدار: <code>none</code> (برای متن‌های کارت و کانال، <code>-</code> یعنی برگشت به پیش‌فرض)\n"
-        "فقط یه گروه: <code>/settings card</code>\n"
+        "زیر هر تنظیم، دستور کاملش (با پیش‌فرض) نوشته شده؛ کپی کن و مقدار رو عوض کن.\n"
+        "مثال: <code>/set fee_pct_low 30</code>\n"
+        "روشن/خاموش: <code>/set force_join_enabled 1</code> یا <code>/set force_join_enabled 0</code>\n"
+        "خالی‌کردن یه مقدار: <code>/set channel_notice_text none</code>\n"
+        "برگشت متن کارت/کانال به پیش‌فرض: <code>/set card_footer -</code>\n"
+        "فقط یه گروه: <code>/settings fees</code> (فهرست گروه‌ها: /settings)\n"
         "راهنمای کارت و کانال: /cardhelp\n\n{lines}"
     ),
-    "a_settings_line": "<code>{key}</code> = <b>{value}</b>\n{desc}",
+    "a_settings_line": "<code>{key}</code> = <b>{value}</b>\n{desc}\n{cmds}",
     "a_set_ok": "✓ مقدار {key} به {value} تغییر کرد.",
     "a_ledger_ok": "✓ دفترکل سالمه. {count} رکورد بررسی شد.",
     "a_ledger_broken": "! در دفترکل از رکورد {seq} ناهماهنگی پیدا شد. {count} رکورد بررسی شد.",
