@@ -62,33 +62,28 @@ def btc_equivalent_lot(base_lot, entry, sl, *, gold_contract, gold_stop_usd, btc
 
 
 # ── گروه کارمزدی (بخش ۳.۳) ─────────────────────────────────────────────
+FEE_KEYS = ("low", "mid", "high", "top", "max")     # ۵ پله‌ی کارمزدی (به ترتیب)
+
+
 def fee_group(balance, s: dict, lot=None) -> dict:
     """
-    گروه کارمزدی. مبنا با تنظیم fee_basis تعیین می‌شود:
-      • lot (وقتی لات داده شده): لات ≤ lot_tier1 ⇒ low | ≤ lot_tier2 ⇒ mid | ≤ lot_tier3 ⇒ high | بالاتر ⇒ top
-      • balance: موجودی < tier1 ⇒ low | < tier2 ⇒ mid | < tier3 ⇒ high | بالاتر ⇒ top
+    گروه کارمزدی (۵ پله). مبنا با تنظیم fee_basis تعیین می‌شود:
+      • lot (وقتی لات داده شده): لات ≤ fee_lot_tier1_max ⇒ low | ≤ tier2 ⇒ mid | ≤ tier3 ⇒ high | ≤ tier4 ⇒ top | بالاتر ⇒ max
+      • balance: موجودی < fee_tier1_max ⇒ low | < tier2 ⇒ mid | < tier3 ⇒ high | < tier4 ⇒ top | بالاتر ⇒ max
     اگر fee_basis=lot ولی لات هنوز مشخص نیست (مثلاً پیش از انتخاب لات)، از موجودی استفاده می‌شود.
     """
     if s.get("fee_basis", "balance") == "lot" and lot is not None:
-        v = _D(lot)
-        if v <= _D(s.get("fee_lot_tier1_max", "0.05")):
-            key, pct = "low", s["fee_pct_low"]
-        elif v <= _D(s.get("fee_lot_tier2_max", "0.30")):
-            key, pct = "mid", s["fee_pct_mid"]
-        elif v <= _D(s.get("fee_lot_tier3_max", "1.00")):
-            key, pct = "high", s.get("fee_pct_high")
-        else:
-            key, pct = "top", s.get("fee_pct_top")
-        return {"key": key, "pct": None if pct is None else _D(pct)}
-    b = _D(balance)
-    if b < _D(s["fee_tier1_max"]):
-        key, pct = "low", s["fee_pct_low"]
-    elif b < _D(s["fee_tier2_max"]):
-        key, pct = "mid", s["fee_pct_mid"]
-    elif b < _D(s["fee_tier3_max"]):
-        key, pct = "high", s["fee_pct_high"]
+        v, limits = _D(lot), [s.get(f"fee_lot_tier{i}_max", d) for i, d in ((1, "0.02"), (2, "0.03"), (3, "0.04"), (4, "0.06"))]
+        cmp = lambda x, lim: x <= _D(lim)
     else:
-        key, pct = "top", s["fee_pct_top"]
+        v, limits = _D(balance), [s[f"fee_tier{i}_max"] for i in (1, 2, 3, 4)]
+        cmp = lambda x, lim: x < _D(lim)
+    key = FEE_KEYS[-1]
+    for k, lim in zip(FEE_KEYS, limits):
+        if cmp(v, lim):
+            key = k
+            break
+    pct = s.get(f"fee_pct_{key}")
     return {"key": key, "pct": None if pct is None else _D(pct)}
 
 
@@ -109,7 +104,7 @@ def lot_bounds_for_balance(balance, s: dict):
     (سقف هیچ‌وقت از lot_min پایین‌تر نمی‌رود) و حداقل هیچ‌وقت از حداکثر بیشتر نمی‌شود.
     """
     if s.get("fee_basis", "balance") != "lot":          # مبنای جدید: محدوده‌ی لات هر پله‌ی موجودی
-        n = {"low": 1, "mid": 2, "high": 3, "top": 4}[fee_group(balance, s)["key"]]
+        n = FEE_KEYS.index(fee_group(balance, s)["key"]) + 1
         return _D(s[f"lot_t{n}_min"]), _D(s[f"lot_t{n}_max"])
     step, lot_min = _D(s["lot_step"]), _D(s["lot_min"])
     hi = lot_max_for_balance(balance, s)
@@ -137,7 +132,7 @@ def validate_lot(lot, balance, s: dict):
     if lot <= 0:
         return "err_lot_invalid", {}
     if s.get("fee_basis", "balance") != "lot":
-        g_min, g_max = _D(s["lot_t1_min"]), _D(s["lot_t4_max"])
+        g_min, g_max = _D(s["lot_t1_min"]), _D(s["lot_t5_max"])
     else:
         g_min, g_max = _D(s["lot_min"]), _D(s["lot_max"])
     if lot < g_min or lot > g_max:

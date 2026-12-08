@@ -16,7 +16,7 @@ FEE_MIGRATION_KEY = "migration:fee_lot_v1"
 
 
 def _tier_pcts(s: dict) -> set:
-    return {float(s[k]) for k in ("fee_pct_low", "fee_pct_mid", "fee_pct_high", "fee_pct_top") if s.get(k) is not None}
+    return {float(s[k]) for k in ("fee_pct_low", "fee_pct_mid", "fee_pct_high", "fee_pct_top", "fee_pct_max") if s.get(k) is not None}
 
 
 def sync_fees(actor: int = 0) -> dict:
@@ -102,3 +102,28 @@ def migrate_fee_basis() -> None:
         log.warning("[fee-migrate] پله‌های جدید موجودی/لات/کارمزد فعال شد؛ اعضای قبلی دست‌نخورده ماندند")
     except Exception:
         log.exception("[fee-migrate] ناموفق (ربات ادامه می‌دهد)")
+
+
+def migrate_fee_tiers5() -> None:
+    """
+    یک‌بار: نرخ‌ها/پله‌های ذخیره‌شده‌ی قدیمی (۴ پله) پاک می‌شوند تا پیش‌فرض‌های جدید ۵ پله‌ای اعمال شوند:
+      موجودی 0–150 ⇒ لات 0.01–0.02 ⇒ 30٪ | 150–400 ⇒ 0.02–0.03 ⇒ 25٪ | 400–700 ⇒ 0.03–0.04 ⇒ 20٪
+      700–1200 ⇒ 0.04–0.06 ⇒ 15٪ | 1200 به بالا ⇒ 0.06–0.5 ⇒ 10٪
+    به هیچ عضوی دست نمی‌زند (لات و نرخ فعلی اعضای قبلی همان می‌ماند).
+    """
+    try:
+        key = "migration:fee_tiers5_v1"
+        if storage.settings.get({"key": key}):
+            return
+        doc = storage.settings.get({"key": "main"}) or {}
+        values = dict(doc.get("values", {}))
+        drop = ["fee_basis", "fee_pct_low", "fee_pct_mid", "fee_pct_high", "fee_pct_top", "fee_pct_max"]
+        drop += [f"fee_tier{i}_max" for i in (1, 2, 3, 4)] + [f"fee_lot_tier{i}_max" for i in (1, 2, 3, 4)]
+        drop += [f"lot_t{i}_{m}" for i in (1, 2, 3, 4, 5) for m in ("min", "max")]
+        for k in drop:
+            values.pop(k, None)
+        storage.settings.upsert({"key": "main"}, {"values": values})
+        storage.settings.upsert({"key": key}, {"done_at": now_iso()})
+        log.warning("[fee-migrate] پله‌های ۵‌گانه‌ی کارمزد/لات فعال شد؛ اعضای قبلی دست‌نخورده ماندند")
+    except Exception:
+        log.exception("[fee-migrate] مهاجرت ۵ پله ناموفق (ربات ادامه می‌دهد)")

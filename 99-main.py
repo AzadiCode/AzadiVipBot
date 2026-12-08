@@ -159,6 +159,7 @@ def main():
         sys.exit(1)
     migrate_database()                       # مهاجرت خودکار داده‌ی قدیمی (بی‌خطر و تکراری‌پذیر)
     migrate_fee_basis()                      # هماهنگ‌سازی حساب اعضا با کارمزد بر پایه‌ی لات (یک‌بار)
+    migrate_fee_tiers5()                     # پله‌های ۵‌گانه‌ی کارمزد/لات (یک‌بار)
     threading.Thread(target=run_api, daemon=True, name="api").start()
     if WEBHOOK_URL:
         log.info("حالت وب‌هوک")

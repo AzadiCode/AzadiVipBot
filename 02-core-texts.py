@@ -89,6 +89,7 @@ BTN = {
     "decline": "فعلاً تمایلی ندارم",
     "rules": "تعهدات و قوانین",
     "accept": "تأیید و ارسال درخواست",
+    "lot_next": "ادامه مراحل",
     "get_signal": "دریافت سیگنال و ثبت مشارکت",
     "view_receipt": "مشاهده جزئیات",
     "signals_menu": "سیگنال‌ها و آرشیو",
@@ -217,7 +218,7 @@ BTN = {
 # کلیدها همان کلیدهای BTN هستند؛ برای تغییر رنگ هر دکمه فقط همین‌جا را عوض کنید.
 BTN_STYLE = {
     "join_channel": "primary", "join_check": "success",
-    "start_reg": "success", "resume_reg": "success", "accept": "success", "reset_reg": "danger", "get_signal": "success",
+    "start_reg": "success", "lot_next": "success", "resume_reg": "success", "accept": "success", "reset_reg": "danger", "get_signal": "success",
     "pay_claim": "success", "a_approve": "success", "a_publish": "success", "a_paid": "success", "a_yes": "success",
     "a_settle_yes": "success",
     "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger", "a_back": "danger",
@@ -352,14 +353,16 @@ TEXTS = {
     "ask_lot": (
         "<b>✦ مرحله 2 از 3 | انتخاب لات ثابت</b>\n"
         "\n"
-        "حجم معاملاتی (لات) رو انتخاب کن. این مقدار، مبنای حجم معاملات تو در تمام سیگنال‌های مجموعه خواهد بود.\n"
+        "لات معاملاتی خود را انتخاب کنید.\n"
+        "◆ درصد کارمزد مشارکت: {pct}\n"
         "\n"
         "◆ موجودی ثبت‌شده: {balance}\n"
-        "◆ لات مجاز : {lot_lo} تا {lot_hi}\n"
-        "◆ مثال: {lot_lo}\n"
+        "◆ لات مجاز: {lot_lo} تا {lot_hi}\n"
+        "◆ لات انتخابی: {picked}\n"
         "\n"
         "• توجه: لات انتخاب‌شده پس از تأیید عضویت ثابت خواهد بود. هرگونه تغییر در اون، نیازمند ثبت درخواست و تأیید مدیریت مجموعه است."
     ),
+    "err_lot_pick": "! اول یکی از لات‌ها رو انتخاب کن.",
     "err_lot_invalid": (
         "! لات رو فقط به‌صورت عدد وارد کن.\n"
         "\n"

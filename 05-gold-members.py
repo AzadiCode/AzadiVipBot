@@ -26,7 +26,9 @@ def cfg() -> dict:
         if vals.get("fee_pct_high") is None:
             vals["fee_pct_high"] = 10.0
         if vals.get("fee_pct_top") is None:
-            vals["fee_pct_top"] = 7.0
+            vals["fee_pct_top"] = 15.0
+        if vals.get("fee_pct_max") is None:
+            vals["fee_pct_max"] = 10.0
         _settings_cache.update(at=time.time(), v=vals)
     return dict(_settings_cache["v"])
 
@@ -302,14 +304,19 @@ def _schedule_change(u: dict, **changes) -> str:
 def group_label(key) -> str:
     """نام گروه کارمزدی مطابق مبنای فعلی (لات یا موجودی) و آستانه‌های تنظیم‌شده."""
     s = cfg()
+    keys = ("low", "mid", "high", "top", "max")
     if s.get("fee_basis") == "lot":
-        a, b, c = _lotfmt(s["fee_lot_tier1_max"]), _lotfmt(s["fee_lot_tier2_max"]), _lotfmt(s["fee_lot_tier3_max"])
-        labels = {"low": f"لات تا {a}", "mid": f"لات بیشتر از {a} تا {b}",
-                  "high": f"لات بیشتر از {b} تا {c}", "top": f"لات بیشتر از {c}"}
+        v = [_lotfmt(s[f"fee_lot_tier{i}_max"]) for i in (1, 2, 3, 4)]
+        labels = {"low": f"لات تا {v[0]}"}
+        for i in (1, 2, 3):
+            labels[keys[i]] = f"لات بیشتر از {v[i - 1]} تا {v[i]}"
+        labels["max"] = f"لات بیشتر از {v[3]}"
     else:
-        a, b, c = s["fee_tier1_max"], s["fee_tier2_max"], s["fee_tier3_max"]
-        labels = {"low": f"موجودی کمتر از {a:g} دلار", "mid": f"موجودی {a:g} تا {b:g} دلار",
-                  "high": f"موجودی {b:g} تا {c:g} دلار", "top": f"موجودی {c:g} دلار و بالاتر"}
+        v = [s[f"fee_tier{i}_max"] for i in (1, 2, 3, 4)]
+        labels = {"low": f"موجودی کمتر از {v[0]:g} دلار"}
+        for i in (1, 2, 3):
+            labels[keys[i]] = f"موجودی {v[i - 1]:g} تا {v[i]:g} دلار"
+        labels["max"] = f"موجودی {v[3]:g} دلار و بالاتر"
     return _latin_digits(labels.get(key, "—"))
 
 
@@ -317,7 +324,7 @@ def fee_tiers_text() -> str:
     """خطوط نرخ کارمزد برای متن قوانین/ثبت‌نام، مطابق تنظیمات فعلی."""
     s = cfg()
     out = []
-    for key in ("low", "mid", "high", "top"):
+    for key in ("low", "mid", "high", "top", "max"):
         pct = s.get(f"fee_pct_{key}")
         out.append(f"— {group_label(key)}: {_latin_digits(fmt_pct(pct)) if pct is not None else '—'}")
     return "\n".join(out)
@@ -327,6 +334,23 @@ def lot_range_for(balance):
     """(حداقل، حداکثر) لات مجاز برای یک موجودی، آماده‌ی نمایش."""
     lo, hi = lot_bounds_for_balance(balance, cfg())
     return _lotfmt(lo), _lotfmt(hi)
+
+
+def reg_lot_options(balance) -> list:
+    """فهرست لات‌های مجاز برای دکمه‌های انتخاب لات (از حداقل تا حداکثر مجاز موجودی، با گام lot_step)."""
+    c = cfg()
+    lo, hi = lot_bounds_for_balance(balance, c)
+    step = _D(c["lot_step"])
+    out, v = [], lo
+    while v <= hi and len(out) < 90:                      # سقف ۱۰۰ دکمه‌ی تلگرام
+        out.append(v)
+        v += step
+    return out
+
+
+def reg_fee_pct_for(balance, lot=None):
+    """درصد کارمزد مشارکت برای موجودی و (اختیاری) لات انتخابی."""
+    return fee_group(balance, cfg(), lot)["pct"]
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -342,7 +366,7 @@ def reg_reset(uid: int) -> bool:
     u = need_user(uid)
     if u["validation"] not in ("draft", "rejected"):
         return False
-    patch_user(uid, validation="draft", reg_step=None, declared_balance=None, lot=None,
+    patch_user(uid, validation="draft", reg_step=None, declared_balance=None, lot=None, lot_pick=None,
                consent_version=None, submitted_at=None)
     return True
 
@@ -351,7 +375,7 @@ def reg_balance(uid: int, text: str):
     n = norm_number(text)
     if n is None or n <= 0:
         return "err_balance", {}
-    patch_user(uid, declared_balance=float(n), reg_step="lot")
+    patch_user(uid, declared_balance=float(n), reg_step="lot", lot_pick=None)
     return None
 
 def reg_lot(uid: int, text: str):

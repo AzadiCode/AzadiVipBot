@@ -106,6 +106,22 @@ def reset_kb(support: bool = False) -> InlineKeyboardMarkup:
         rows.append([(BTN["support"], "m:sup")])
     return kb(*rows)
 
+def lot_pick_kb(options: list, picked) -> InlineKeyboardMarkup:
+    """دکمه‌های انتخاب لات: ۴ دکمه در هر ردیف؛ آبی = انتخاب‌نشده، سبز = انتخاب‌شده."""
+    rows, row = [], []
+    for v in options:
+        label = fmt_lot(v)
+        sel = picked is not None and Decimal(str(picked)) == Decimal(str(v))
+        row.append(InlineKeyboardButton(label, callback_data=f"reg:lot:{label}", style="success" if sel else "primary"))
+        if len(row) == 4:
+            rows.append(row)
+            row = []
+    if row:
+        rows.append(row)
+    rows.append([InlineKeyboardButton(BTN["lot_next"], callback_data="reg:lotnext", style="success")])
+    rows.append([InlineKeyboardButton(BTN["reset_reg"], callback_data="reg:reset", style="danger")])
+    return InlineKeyboardMarkup(rows)
+
 def reg_start_kb() -> InlineKeyboardMarkup:
     return kb([(BTN["start_reg"], "reg:start")], [(BTN["ref_menu"], "m:ref")], [(BTN["decline"], "reg:decline")])
 
@@ -136,11 +152,14 @@ async def send_reg_prompt(update: Update, u: dict):
     if step == "balance":
         await show(update, t("ask_balance"))
     elif step == "lot":
-        lot_lo, lot_hi = lot_range_for(u.get("declared_balance") or 0)
-        await show(update, t("ask_lot", lot_min=fmt_lot(s["lot_min"]), lot_max=fmt_lot(s["lot_max"]),
-                             lot_step=fmt_lot(s["lot_step"]), lot_lo=lot_lo, lot_hi=lot_hi,
-                             balance=fmt_money(u.get("declared_balance") or 0),
-                             fee_tiers=Raw(fee_tiers_text())))
+        bal = u.get("declared_balance") or 0
+        lot_lo, lot_hi = lot_range_for(bal)
+        picked = u.get("lot_pick")
+        pct = reg_fee_pct_for(bal, picked)
+        await show(update, t("ask_lot", lot_lo=lot_lo, lot_hi=lot_hi, balance=fmt_money(bal),
+                             picked=fmt_lot(picked) if picked is not None else "—",
+                             pct=fmt_pct(pct)),
+                   lot_pick_kb(reg_lot_options(bal), picked))
     elif step == "video":
         await show(update, t("ask_video"))
     elif step == "consent":
@@ -289,6 +308,32 @@ async def cb_reg(update: Update, ctx: ContextTypes.DEFAULT_TYPE, action: str):
         if not await require_channel(update, ctx):          # عضویت اجباری: بدون عضویت در کانال ثبت‌نام شروع نمی‌شود
             return
         reg_begin(uid)
+        await send_reg_prompt(update, get_user(uid))
+    elif action.startswith("lot:"):                          # انتخاب لات با دکمه
+        if u["validation"] != "draft" or u.get("reg_step") != "lot":
+            return await send_home(update, u)
+        n = norm_number(action[4:])
+        if n is not None and not validate_lot(n, u.get("declared_balance") or 0, cfg()):
+            patch_user(uid, lot_pick=float(n))
+        await send_reg_prompt(update, get_user(uid))
+    elif action == "lotnext":                                # «ادامه مراحل» پس از انتخاب لات
+        q = update.callback_query
+        pick = u.get("lot_pick") if u["validation"] == "draft" and u.get("reg_step") == "lot" else None
+        if pick is None:
+            try:
+                await q.answer(t("err_lot_pick"), show_alert=True)
+            except TelegramError:
+                pass
+            return
+        try:
+            await q.answer()
+        except TelegramError:
+            pass
+        if not await require_channel(update, ctx):
+            return
+        err = reg_lot(uid, str(pick))
+        if err:
+            return await safe_send(ctx.bot, uid, t(err[0], **err[1]))
         await send_reg_prompt(update, get_user(uid))
     elif action == "joined":                                 # «عضو شدم، بررسی کن»
         q = update.callback_query
@@ -441,7 +486,7 @@ async def on_other_media(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 async def on_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     data = q.data or ""
-    if data != "reg:joined":                 # reg:joined خودش answer می‌کند (برای نمایش هشدار «هنوز عضو نشدی»)
+    if data not in ("reg:joined", "reg:lotnext"):   # این دو خودشان answer می‌کنند (برای هشدار)
         try:
             await q.answer()
         except TelegramError:
