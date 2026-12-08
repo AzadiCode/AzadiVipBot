@@ -181,7 +181,7 @@ def _sig_kind(s: dict) -> str:
         return "cancel"
     if s.get("status") != "closed":
         return "open"
-    if o in ("target", "profit"):
+    if o in ("target", "profit", "risk_free_profit"):
         return "win"
     if o in ("stop_loss", "loss"):
         return "loss"

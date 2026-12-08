@@ -190,12 +190,21 @@ async def channel_send(bot: Bot, text: str, photo: Optional[str] = None):
 async def channel_post(bot: Bot, key: str, photo: Optional[str] = None, **kw):
     await channel_send(bot, t(key, **kw), photo)
 
+_CLOSE_LABEL = {"stop_loss": "استاپ", "loss": "ضرر", "profit": "سود", "target": "سود", "risk_free_profit": "سود",
+                "breakeven": "نتیجه", "risk_free_exit": "نتیجه"}
+
 def channel_closed_text(sig: dict, note: str = "") -> str:
-    """متن پست کانال برای بسته‌شدن سیگنال (sig باید نتیجه و قیمت خروج را داشته باشد؛ توضیح مدیر اگر بود می‌آید)."""
+    """متن پست کانال برای بسته‌شدن سیگنال: برچسب (سود/استاپ/ضرر)، قیمت خروج، پیپ و ریوارد مطابق نتیجه‌ی واقعی."""
     pip = pip_for(sig)
     ref_pips = signed_pips(sig["direction"], sig["entry"], sig["exit_price"], pip)
     return t("channel_closed", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
-             outcome=outcome_label(sig), pips=fmt_pips(ref_pips, signed=True)) + str(_admin_note(note))
+             outcome=outcome_label(sig), label=_CLOSE_LABEL.get(sig.get("outcome"), "نتیجه"),
+             exit_price=fmt_price(sig["exit_price"]), pips=fmt_pips(ref_pips, signed=True),
+             rr=_fmt_r(sig.get("exit_rr"))) + str(_admin_note(note))
+
+def _rf_stats(sig: dict, price) -> dict:
+    info = classify_outcome(sig, norm_number(str(price)))
+    return {"pips": fmt_pips(info["exit_pips"], signed=True), "rr": _fmt_r(info["exit_rr"])}
 
 def channel_event_text(kind: str, sig: dict, price=None, note: str = "", reason: str = "") -> str:
     """متن دقیق پست کانال برای هر رخداد (برای پیش‌نمایش و ارسال)، همراه توضیح یا دلیل مدیر اگر وجود داشته باشد.
@@ -206,6 +215,9 @@ def channel_event_text(kind: str, sig: dict, price=None, note: str = "", reason:
     if kind == "activate":
         return t("channel_activated", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]]) + str(_admin_note(note))
     if kind == "risk_free":
+        if price is not None:
+            return t("channel_risk_free_at", sid=sig["sid"], price=fmt_price(norm_number(str(price))),
+                     **_rf_stats(sig, price)) + str(_admin_note(note))
         return t("channel_risk_free", sid=sig["sid"]) + str(_admin_note(note))
     extra = t("channel_reason", reason=reason) if reason and reason.strip() not in ("", "—") else ""
     return t("channel_cancelled", sid=sig["sid"]) + extra
@@ -216,12 +228,15 @@ def _admin_note(note: str) -> Raw:
 def _fmt_r(x) -> str:
     return "—" if x is None else f"{float(x):+.1f}R"
 
-def member_event_text(kind: str, sig: dict, note: str = "", reason: str = "") -> str:
+def member_event_text(kind: str, sig: dict, note: str = "", reason: str = "", price=None) -> str:
     """متن پیام اعضای مشارکت‌کننده برای لغو/ریسک‌فری/فعال‌شدن (برای پیش‌نمایش و ارسال)."""
     if kind == "activate":
         return t("signal_activated_dm", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]],
                  entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), note=_admin_note(note))
     if kind == "risk_free":
+        if price is not None:
+            return t("signal_riskfree_at_dm", sid=sig["sid"], entry=fmt_price(sig["entry"]),
+                     price=fmt_price(norm_number(str(price))), note=_admin_note(note), **_rf_stats(sig, price))
         return t("signal_riskfree_dm", sid=sig["sid"], entry=fmt_price(sig["entry"]), note=_admin_note(note))
     key = "signal_limit_cancelled_dm" if sig.get("outcome") == "limit_cancelled" else "signal_cancelled_dm"
     return t(key, sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]], levels=levels_block(sig),
@@ -291,12 +306,12 @@ async def notify_activated(bot: Bot, sig: dict, uids: list, note: str = "", to_c
 
 async def notify_risk_free(bot: Bot, sig: dict, uids: list, note: str = "", to_channel: bool = False,
                            channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
-                           to_members: bool = True):
+                           to_members: bool = True, price=None):
     if to_channel:
-        await channel_send(bot, channel_event_text("risk_free", sig, note=note), channel_photo)
+        await channel_send(bot, channel_event_text("risk_free", sig, price=price, note=note), channel_photo)
     if not to_members:
         return (0, 0)
-    return await _send_members(bot, uids, member_event_text("risk_free", sig, note=note), member_photo)
+    return await _send_members(bot, uids, member_event_text("risk_free", sig, note=note, price=price), member_photo)
 
 async def notify_settlement(bot: Bot, invoices: list):
     for inv in invoices:

@@ -253,6 +253,7 @@ def panel_signal(sid: str):
             step.append((BTN["a_riskfree"], f"adm:sgf:{sid}"))
         if step:
             rows.append(step)
+        rows.append([(BTN["a_riskfree_price"], f"adm:sgfp:{sid}")])
         rows.append([(BTN["a_close_sig"], f"adm:sgc:{sid}")])
         rows.append([(BTN["a_parts"], f"adm:sgp:{sid}"),
                      (BTN["a_cancel_sig"] if s.get("activated_at") else BTN["a_cancel_limit"], f"adm:sgx:{sid}")])
@@ -805,6 +806,10 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_sig_event", "sid": p[1], "kind": "activate" if act == "sga" else "risk_free"})
         return await safe_send(bot, uid, t("a_ask_event_note"), _cancel_kb())
+    if act == "sgfp":                                                 # ریسک‌فری مجدد روی قیمتِ مشخص
+        need_signal(p[1])
+        set_awaiting(uid, {"type": "a_rf_price", "sid": p[1]})
+        return await safe_send(bot, uid, t("a_ask_rf_price", sid=p[1]), _cancel_kb())
     if act == "sgx":
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_cancel_sig", "sid": p[1]})
@@ -1030,8 +1035,12 @@ def _precheck_sig_action(kind: str, sid: str, price=None):
         raise GoldError("err_bad_state", detail="فقط سیگنال منتشرشده قابل این کار است")
     elif kind == "activate" and sig.get("activated_at"):
         raise GoldError("err_bad_state", detail="این سیگنال قبلاً فعال علامت خورده است")
-    elif kind == "risk_free" and sig.get("risk_free_at"):
-        raise GoldError("err_bad_state", detail="ریسک‌فری قبلاً اعلام شده است")
+    elif kind == "risk_free":
+        if price is None:
+            if sig.get("risk_free_at"):
+                raise GoldError("err_bad_state", detail="ریسک‌فری روی نقطه‌ی ورود قبلاً اعلام شده است (برای ریسک‌فری مجدد «ریسک‌فری روی قیمت» را بزن)")
+        else:
+            check_risk_free_price(sig, price)
     if kind in ("close", "correct", "cancel") and sig.get("day") and _book_closed(sig["day"]):
         raise GoldError("err_day_closed")
     return sig
@@ -1047,6 +1056,10 @@ def _confirm_card(aw: dict):
                    pips=fmt_pips(info["exit_pips"], signed=True), rr=_fmt_r(info["exit_rr"]), count=count, note=_admin_note(note))
     elif kind == "cancel":
         detail = t("a_cd_cancel", reason=aw.get("reason") or "—", count=count)
+    elif kind == "risk_free" and aw.get("price"):
+        st = _rf_stats(sig, aw["price"])
+        detail = t("a_cd_rf_price", price=fmt_price(norm_number(str(aw["price"]))), pips=st["pips"], rr=st["rr"],
+                   count=count, note=_admin_note(note))
     else:
         detail = t("a_cd_event", count=count, note=_admin_note(note))
     on = bool(aw.get("to_channel"))
@@ -1059,7 +1072,7 @@ def _confirm_card(aw: dict):
     if not mem_on:
         channel += "\n\n" + t("a_confirm_members_off")
     elif kind in ("activate", "risk_free", "cancel"):
-        channel += "\n\n" + t("a_confirm_members_on", text=Raw(member_event_text(kind, sig, note, aw.get("reason") or "")))
+        channel += "\n\n" + t("a_confirm_members_on", text=Raw(member_event_text(kind, sig, note, aw.get("reason") or "", aw.get("price"))))
     else:
         channel += "\n\n" + t("a_confirm_members_on_result")
     text = t("a_sig_confirm", action=_CONFIRM_ACTION_FA[kind], sid=sig["sid"], detail=Raw(detail), channel=Raw(channel))
@@ -1101,8 +1114,8 @@ async def _run_confirmed(update: Update, bot: Bot, uid: int, aw: dict):
         stat = await notify_activated(bot, sig, uids, note, to_channel=ch, **ph)
         done = t("a_signal_activated_ok", sid=sid, count=len(uids))
     elif kind == "risk_free":
-        sig, uids = set_risk_free(sid, uid, note)
-        stat = await notify_risk_free(bot, sig, uids, note, to_channel=ch, **ph)
+        sig, uids = set_risk_free(sid, uid, note, price=aw.get("price"))
+        stat = await notify_risk_free(bot, sig, uids, note, to_channel=ch, price=aw.get("price"), **ph)
         done = t("a_signal_riskfree_ok", sid=sid, count=len(uids))
     elif kind in ("close", "correct"):
         res = close_signal(sid, aw["price"], "اصلاح نتیجه" if kind == "correct" else "manual", uid,
@@ -1173,6 +1186,9 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         if len(note) > 400:
             raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
         return await _ask_confirm(bot, uid, aw["kind"], aw["sid"], note=note)
+    if typ == "a_rf_price":
+        price, _, note = text.strip().partition(" ")
+        return await _ask_confirm(bot, uid, "risk_free", aw["sid"], price=price, note=note.strip()[:400])
     if typ == "a_close":
         price, _, note = text.strip().partition(" ")
         return await _ask_confirm(bot, uid, "correct" if aw.get("correction") else "close", aw["sid"],
@@ -1492,10 +1508,14 @@ async def cmd_activatesignal(update, ctx, uid):
     await notify_activated(ctx.bot, sig, uids, " ".join(ctx.args[1:])[:400])
     await safe_send(ctx.bot, uid, t("a_signal_activated_ok", sid=sig["sid"], count=len(uids)))
 
-@admin_cmd("*", "/riskfree شناسه [توضیح]", 1)
+@admin_cmd("*", "/riskfree شناسه [قیمت] [توضیح]", 1)
 async def cmd_riskfree(update, ctx, uid):
-    sig, uids = set_risk_free(ctx.args[0], uid, " ".join(ctx.args[1:])[:400])
-    await notify_risk_free(ctx.bot, sig, uids, " ".join(ctx.args[1:])[:400])
+    rest, price = ctx.args[1:], None
+    if rest and norm_number(rest[0]) is not None:                     # قیمت = ریسک‌فری مجدد؛ بدون قیمت = روی ورود
+        price, rest = rest[0], rest[1:]
+    note = " ".join(rest)[:400]
+    sig, uids = set_risk_free(ctx.args[0], uid, note, price=price)
+    await notify_risk_free(ctx.bot, sig, uids, note, price=price)
     await safe_send(ctx.bot, uid, t("a_signal_riskfree_ok", sid=sig["sid"], count=len(uids)))
 
 @admin_cmd("*", "/cancelsignal شناسه علت", 2)

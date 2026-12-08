@@ -316,7 +316,13 @@ def classify_outcome(sig: dict, px) -> dict:
     if abs(px - entry) <= tol:
         outcome = "risk_free_exit" if sig.get("risk_free_at") else "breakeven"
     elif move > 0:
-        outcome = "target" if hit_tp else "profit"
+        rfp = sig.get("risk_free_price")
+        if hit_tp:
+            outcome = "target"
+        elif rfp is not None and abs(D(str(rfp)) - px) <= tol:
+            outcome = "risk_free_profit"
+        else:
+            outcome = "profit"
     else:
         outcome = "stop_loss" if abs(px - sl) <= tol else "loss"
     return {"outcome": outcome, "hit_tp": hit_tp if outcome == "target" else None,
@@ -341,19 +347,41 @@ def mark_activated(sid: str, actor: int, note: str = ""):
     audit(actor, "signal.activate", sid, {"note": note})
     return get_signal(sid), [p["uid"] for p in storage.participations.find({"signal_id": sid, "status": "active"})]
 
-def set_risk_free(sid: str, actor: int, note: str = ""):
-    """اعلام ریسک‌فری روی نقطه‌ی ورود. (سیگنال, فهرست uid مشارکت‌کنندگان)"""
+def check_risk_free_price(sig: dict, price):
+    """اعتبارسنجی قیمت ریسک‌فری مجدد: سمت سودِ ورود و متفاوت از ریسک‌فری فعلی."""
+    px = norm_number(str(price))
+    if px is None or px <= 0:
+        raise GoldError("err_setting_value", detail="قیمت ریسک‌فری معتبر نیست")
+    sign = D(1) if sig["direction"] == "BUY" else D(-1)
+    if (px - D(sig["entry"])) * sign <= 0:
+        raise GoldError("err_bad_state", detail="قیمت ریسک‌فری باید سمت سودِ نقطه‌ی ورود باشد")
+    cur = sig.get("risk_free_price")
+    if cur is not None and abs(D(str(cur)) - px) <= D("0.005"):
+        raise GoldError("err_bad_state", detail="ریسک‌فری روی همین قیمت قبلاً اعلام شده است")
+    return px
+
+def set_risk_free(sid: str, actor: int, note: str = "", price=None):
+    """
+    اعلام ریسک‌فری. بدون price: روی نقطه‌ی ورود (فقط یک‌بار).
+    با price: ریسک‌فری مجدد روی قیمتِ مشخص (سودِ قفل‌شده)، هر چند بار که لازم باشد.
+    (سیگنال, فهرست uid مشارکت‌کنندگان)
+    """
     sig = need_signal(sid)
     if sig["status"] != "published":
         raise GoldError("err_bad_state", detail="فقط سیگنال منتشرشده قابل ریسک‌فری است")
-    if sig.get("risk_free_at"):
-        raise GoldError("err_bad_state", detail="ریسک‌فری قبلاً اعلام شده است")
-    upd = {"risk_free_at": now_iso()}
+    if price is None:
+        if sig.get("risk_free_at"):
+            raise GoldError("err_bad_state", detail="ریسک‌فری روی نقطه‌ی ورود قبلاً اعلام شده است (برای ریسک‌فری مجدد قیمت بدهید)")
+        ev_kind, ev_price = "risk_free", float(sig["entry"])
+        upd = {"risk_free_at": now_iso()}
+    else:
+        ev_kind, ev_price = "risk_free_price", float(check_risk_free_price(sig, price))
+        upd = {"risk_free_at": sig.get("risk_free_at") or now_iso(), "risk_free_price": ev_price}
     if not sig.get("activated_at"):
         upd["activated_at"] = now_iso()
     storage.signals.update({"sid": sid}, set=upd)
-    _add_event(sid, "risk_free", actor, price=float(sig["entry"]), note=note)
-    audit(actor, "signal.risk_free", sid, {"price": float(sig["entry"]), "note": note})
+    _add_event(sid, ev_kind, actor, price=ev_price, note=note)
+    audit(actor, "signal.risk_free", sid, {"price": ev_price, "note": note})
     return get_signal(sid), [p["uid"] for p in storage.participations.find({"signal_id": sid, "status": "active"})]
 
 def cancel_signal(sid: str, actor: int, reason: str):
