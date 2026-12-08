@@ -253,7 +253,7 @@ def panel_signal(sid: str):
             step.append((BTN["a_riskfree"], f"adm:sgf:{sid}"))
         if step:
             rows.append(step)
-        rows.append([(BTN["a_riskfree_price"], f"adm:sgfp:{sid}")])
+        rows.append([(BTN["a_riskfree_price"], f"adm:sgfp:{sid}"), (BTN["a_tp_change"], f"adm:sgtp:{sid}")])
         rows.append([(BTN["a_close_sig"], f"adm:sgc:{sid}")])
         rows.append([(BTN["a_parts"], f"adm:sgp:{sid}"),
                      (BTN["a_cancel_sig"] if s.get("activated_at") else BTN["a_cancel_limit"], f"adm:sgx:{sid}")])
@@ -841,6 +841,10 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_rf_price", "sid": p[1]})
         return await safe_send(bot, uid, t("a_ask_rf_price", sid=p[1]), _cancel_kb())
+    if act == "sgtp":                                                 # تغییر تارگت سیگنال فعال
+        need_signal(p[1])
+        set_awaiting(uid, {"type": "a_tp_change", "sid": p[1]})
+        return await safe_send(bot, uid, t("a_ask_tp_change", sid=p[1]), _cancel_kb())
     if act == "sgx":
         need_signal(p[1])
         set_awaiting(uid, {"type": "a_cancel_sig", "sid": p[1]})
@@ -1047,8 +1051,8 @@ async def on_newsignal_photo(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
 
 # ── تأیید نهایی عملیات سیگنال: پیش‌نمایش پست کانال + دکمه‌ی روشن/خاموش ──
 _CONFIRM_ACTION_FA = {"activate": "فعال شد", "risk_free": "اعلام ریسک‌فری", "close": "بستن با قیمت خروج",
-                      "correct": "اصلاح نتیجه", "cancel": "لغو سیگنال"}
-_CHANNEL_DEFAULT = {"activate": False, "risk_free": False, "close": True, "correct": True, "cancel": True}
+                      "correct": "اصلاح نتیجه", "cancel": "لغو سیگنال", "tp_change": "تغییر تارگت"}
+_CHANNEL_DEFAULT = {"activate": False, "risk_free": False, "close": True, "correct": True, "cancel": True, "tp_change": True}
 
 def _precheck_sig_action(kind: str, sid: str, price=None):
     """همان بررسی‌های اولیه‌ی عملیات، بدون تغییر در سیگنال؛ خطا ⇒ GoldError در همان مرحله."""
@@ -1072,6 +1076,8 @@ def _precheck_sig_action(kind: str, sid: str, price=None):
                 raise GoldError("err_bad_state", detail="ریسک‌فری روی نقطه‌ی ورود قبلاً اعلام شده است (برای ریسک‌فری مجدد «ریسک‌فری روی قیمت» را بزن)")
         else:
             check_risk_free_price(sig, price)
+    elif kind == "tp_change":
+        check_tp_change(sig, price)
     if kind in ("close", "correct", "cancel") and sig.get("day") and _book_closed(sig["day"]):
         raise GoldError("err_day_closed")
     return sig
@@ -1087,6 +1093,9 @@ def _confirm_card(aw: dict):
                    pips=fmt_pips(info["exit_pips"], signed=True), rr=_fmt_r(info["exit_rr"]), count=count, note=_admin_note(note))
     elif kind == "cancel":
         detail = t("a_cd_cancel", reason=aw.get("reason") or "—", count=count)
+    elif kind == "tp_change":
+        detail = t("a_cd_tp", old=_tps_line(sig, sig["tps"]), new=_tps_line(sig, parse_tp_list(aw["price"])),
+                   count=count, note=_admin_note(note))
     elif kind == "risk_free" and aw.get("price"):
         st = _rf_stats(sig, aw["price"])
         detail = t("a_cd_rf_price", price=fmt_price(norm_number(str(aw["price"]))), pips=st["pips"], rr=st["rr"],
@@ -1102,7 +1111,7 @@ def _confirm_card(aw: dict):
     mem_on = aw.get("to_members", True)
     if not mem_on:
         channel += "\n\n" + t("a_confirm_members_off")
-    elif kind in ("activate", "risk_free", "cancel"):
+    elif kind in ("activate", "risk_free", "cancel", "tp_change"):
         channel += "\n\n" + t("a_confirm_members_on", text=Raw(member_event_text(kind, sig, note, aw.get("reason") or "", aw.get("price"))))
     else:
         channel += "\n\n" + t("a_confirm_members_on_result")
@@ -1148,6 +1157,11 @@ async def _run_confirmed(update: Update, bot: Bot, uid: int, aw: dict):
         sig, uids = set_risk_free(sid, uid, note, price=aw.get("price"))
         stat = await notify_risk_free(bot, sig, uids, note, to_channel=ch, price=aw.get("price"), **ph)
         done = t("a_signal_riskfree_ok", sid=sid, count=len(uids))
+    elif kind == "tp_change":
+        old = list(need_signal(sid)["tps"])
+        sig, uids = change_targets(sid, uid, aw["price"], note)
+        stat = await notify_tp_change(bot, sig, uids, old, sig["tps"], note, to_channel=ch, **ph)
+        done = t("a_tp_changed_ok", sid=sid, count=len(uids))
     elif kind in ("close", "correct"):
         res = close_signal(sid, aw["price"], "اصلاح نتیجه" if kind == "correct" else "manual", uid,
                            correction=(kind == "correct"), note=note)
@@ -1217,6 +1231,11 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
         if len(note) > 400:
             raise GoldError("err_signal_format", detail="توضیح حداکثر 400 نویسه باشد")
         return await _ask_confirm(bot, uid, aw["kind"], aw["sid"], note=note)
+    if typ == "a_tp_change":
+        toks, tps = text.split(), []
+        while toks and norm_number(toks[0]) is not None:
+            tps.append(toks.pop(0))
+        return await _ask_confirm(bot, uid, "tp_change", aw["sid"], price=" ".join(tps), note=" ".join(toks)[:400])
     if typ == "a_rf_price":
         price, _, note = text.strip().partition(" ")
         return await _ask_confirm(bot, uid, "risk_free", aw["sid"], price=price, note=note.strip()[:400])

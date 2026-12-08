@@ -202,6 +202,22 @@ def channel_closed_text(sig: dict, note: str = "") -> str:
              exit_price=fmt_price(sig["exit_price"]), pips=fmt_pips(ref_pips, signed=True),
              rr=_fmt_r(sig.get("exit_rr"))) + str(_admin_note(note))
 
+def _tps_line(sig: dict, tps) -> str:
+    """«قیمت (ریوارد)» برای هر تارگت."""
+    parts = []
+    for tp in tps:
+        px = norm_number(str(tp))
+        parts.append(f"{fmt_price(px)} ({_fmt_r(classify_outcome(sig, px)['exit_rr'])})")
+    return " | ".join(parts)
+
+def tp_change_channel_text(sig: dict, old, new, note: str = "") -> str:
+    return t("channel_tp_changed", sid=sig["sid"], old=_tps_line(sig, old), new=_tps_line(sig, new)) + str(_admin_note(note))
+
+def tp_change_member_text(sig: dict, old, new, note: str = "") -> str:
+    return t("signal_tp_changed_dm", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]],
+             entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), old=_tps_line(sig, old), new=_tps_line(sig, new),
+             note=_admin_note(note))
+
 def _rf_stats(sig: dict, price) -> dict:
     info = classify_outcome(sig, norm_number(str(price)))
     return {"pips": fmt_pips(info["exit_pips"], signed=True), "rr": _fmt_r(info["exit_rr"])}
@@ -209,6 +225,8 @@ def _rf_stats(sig: dict, price) -> dict:
 def channel_event_text(kind: str, sig: dict, price=None, note: str = "", reason: str = "") -> str:
     """متن دقیق پست کانال برای هر رخداد (برای پیش‌نمایش و ارسال)، همراه توضیح یا دلیل مدیر اگر وجود داشته باشد.
     kind: activate | risk_free | close | correct | cancel."""
+    if kind == "tp_change":                           # price = تارگت‌های جدید (متن)؛ sig هنوز تارگت قبلی را دارد
+        return tp_change_channel_text(sig, sig["tps"], str(price).split(), note)
     if kind in ("close", "correct"):
         px = norm_number(str(price))
         return channel_closed_text({**sig, **classify_outcome(sig, px), "exit_price": float(px)}, note)
@@ -230,6 +248,8 @@ def _fmt_r(x) -> str:
 
 def member_event_text(kind: str, sig: dict, note: str = "", reason: str = "", price=None) -> str:
     """متن پیام اعضای مشارکت‌کننده برای لغو/ریسک‌فری/فعال‌شدن (برای پیش‌نمایش و ارسال)."""
+    if kind == "tp_change":
+        return tp_change_member_text(sig, sig["tps"], str(price).split(), note)
     if kind == "activate":
         return t("signal_activated_dm", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]],
                  entry=fmt_price(sig["entry"]), sl=fmt_price(sig["sl"]), note=_admin_note(note))
@@ -303,6 +323,15 @@ async def notify_activated(bot: Bot, sig: dict, uids: list, note: str = "", to_c
     if not to_members:
         return (0, 0)
     return await _send_members(bot, uids, member_event_text("activate", sig, note=note), member_photo)
+
+async def notify_tp_change(bot: Bot, sig: dict, uids: list, old, new, note: str = "", to_channel: bool = True,
+                           channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
+                           to_members: bool = True):
+    if to_channel:
+        await channel_send(bot, tp_change_channel_text(sig, old, new, note), channel_photo)
+    if not to_members:
+        return (0, 0)
+    return await _send_members(bot, uids, tp_change_member_text(sig, old, new, note), member_photo)
 
 async def notify_risk_free(bot: Bot, sig: dict, uids: list, note: str = "", to_channel: bool = False,
                            channel_photo: Optional[str] = None, member_photo: Optional[str] = None,

@@ -61,7 +61,7 @@ OUTCOME_FA = {
     "stop_loss": "✕ حد ضرر", "loss": "✕ خروج با ضرر",
 }
 EVENT_FA = {
-    "activated": "● فعال شد", "risk_free": "◇ ریسک‌فری روی نقطه ورود", "risk_free_price": "◇ ریسک‌فری روی قیمت", "limit_cancelled": "✕ لغو پیش از فعال‌شدن",
+    "activated": "● فعال شد", "risk_free": "◇ ریسک‌فری روی نقطه ورود", "risk_free_price": "◇ ریسک‌فری روی قیمت", "tp_change": "◇ تغییر تارگت", "limit_cancelled": "✕ لغو پیش از فعال‌شدن",
     "cancelled": "✕ لغو", "closed": "✓ بسته شد", "corrected": "◇ اصلاح نتیجه",
 }
 SIGNAL_FA = {"draft": "○ پیش‌نویس", "published": "● فعال", "closed": "◇ بسته‌شده", "cancelled": "✕ لغوشده"}
@@ -174,6 +174,7 @@ BTN = {
     "a_activate": "فعال شد",
     "a_riskfree": "اعلام ریسک‌فری",
     "a_riskfree_price": "◇ ریسک‌فری روی قیمت",
+    "a_tp_change": "◇ تغییر تارگت",
     "a_parts": "مشارکت‌کنندگان",
     "a_sig_report": "کارنامه سیگنال",
     "a_close_day": "بستن سیگنال‌های باز",
@@ -220,7 +221,7 @@ BTN_STYLE = {
     "pay_claim": "success", "a_approve": "success", "a_publish": "success", "a_paid": "success", "a_yes": "success",
     "a_settle_yes": "success",
     "a_reject": "danger", "a_suspend": "danger", "a_restrict": "danger", "a_warn": "danger", "a_back": "danger",
-    "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger", "a_cancel_limit": "danger", "a_activate": "success", "a_riskfree": "primary", "a_riskfree_price": "primary", "a_confirm_run": "success",
+    "a_discard": "danger", "a_no": "danger", "a_cancel_sig": "danger", "a_cancel_limit": "danger", "a_activate": "success", "a_riskfree": "primary", "a_riskfree_price": "primary", "a_tp_change": "primary", "a_confirm_run": "success",
     "rules": "primary", "view_receipt": "primary", "signals_menu": "primary", "performance_menu": "primary",
     "help_menu": "primary", "archive": "primary", "weekly": "success", "report": "primary", "invoice": "primary",
     "send_video": "primary", "recheck": "primary", "active_signals": "primary",
@@ -539,6 +540,14 @@ TEXTS = {
         "حد ضرر روی نقطه‌ی ورود بیاد.\n"
         "جزئیات برای اعضای مشارکت‌کننده در ربات ارسال شده."
     ),
+    "channel_tp_changed": (
+        "<b>◆ تارگت سیگنال {sid} تغییر کرد</b>\n"
+        "\n"
+        "◆ تارگت قبلی: {old}\n"
+        "◆ تارگت جدید: {new}\n"
+        "\n"
+        "جزئیات برای اعضای مشارکت‌کننده در ربات ارسال شده."
+    ),
     "channel_risk_free_at": (
         "<b>◆ سیگنال {sid} ریسک‌فری مجدد شد</b>\n"
         "\n"
@@ -655,6 +664,17 @@ TEXTS = {
         "\n"
         "• اگه قیمت برگرده و به نقطه‌ی ورود برسه، سیگنال همون‌جا بسته می‌شه و نتیجه‌ش حدود صفره.\n"
         "• اگه به سمت هدف ادامه بده، نتیجه با قیمت خروج نهایی حساب می‌شه.{note}"
+    ),
+    "signal_tp_changed_dm": (
+        "<b>◇ تغییر تارگت سیگنال {sid}</b>\n"
+        "\n"
+        "<b>{symbol}  |  {direction}</b>\n"
+        "◆ ورود مرجع: {entry}\n"
+        "◆ حد ضرر: {sl}\n"
+        "◆ تارگت قبلی: {old}\n"
+        "◆ تارگت جدید: {new}\n"
+        "\n"
+        "• نتیجه‌ی مشارکتت همچنان با قیمت خروج نهایی حساب می‌شه، نه با تارگت.{note}"
     ),
     "signal_riskfree_at_dm": (
         "<b>◇ ریسک‌فری مجدد سیگنال {sid}</b>\n"
@@ -1261,6 +1281,9 @@ TEXTS = {
     "a_bc_need_content": "! متن یا عکس (با کپشن) بفرست، یا انصراف رو بزن.",
     "a_ask_event_note": "اگه می‌خوای توضیحی به پیام مشارکت‌کنندگان اضافه بشه بنویس، وگرنه 0 بفرست.\nبرای انصراف، /cancel رو بفرست.",
     "a_signal_activated_ok": "✓ سیگنال {sid} فعال علامت خورد. اطلاعیه برای {count} مشارکت‌کننده ارسال شد.",
+    "a_ask_tp_change": "تارگت جدید سیگنال {sid} رو بفرست (باید سمت سودِ ورود باشه، مثلاً 2660). چند تارگت هم می‌شه: 2655 2660\nاگه خواستی توضیحی هم بیاد، بعد از قیمت‌ها بنویس.\nریوارد قبلی و جدید خودکار حساب می‌شه.\nبرای انصراف، /cancel رو بفرست.",
+    "a_cd_tp": "تارگت قبلی: {old}\nتارگت جدید: {new}\nاطلاعیه برای {count} مشارکت‌کننده ارسال می‌شه.{note}",
+    "a_tp_changed_ok": "✓ تارگت سیگنال {sid} تغییر کرد. اطلاعیه برای {count} مشارکت‌کننده ارسال شد.",
     "a_ask_rf_price": "قیمت جدید ریسک‌فری سیگنال {sid} رو بفرست (باید سمت سودِ نقطه‌ی ورود باشه، مثلاً 2654.5).\nاگه خواستی توضیحی هم بیاد، بعد از قیمت بنویس.\nپیپ و ریوارد قفل‌شده خودکار حساب می‌شه.\nبرای انصراف، /cancel رو بفرست.",
     "a_cd_rf_price": "ریسک‌فری روی قیمت: <code>{price}</code>\nسود قفل‌شده: {pips} پیپ  |  {rr}\nاطلاعیه برای {count} مشارکت‌کننده ارسال می‌شه.{note}",
     "a_signal_riskfree_ok": "✓ ریسک‌فری سیگنال {sid} روی نقطه‌ی ورود ثبت شد. اطلاعیه برای {count} مشارکت‌کننده ارسال شد.",

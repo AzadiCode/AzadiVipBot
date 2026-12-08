@@ -384,6 +384,35 @@ def set_risk_free(sid: str, actor: int, note: str = "", price=None):
     audit(actor, "signal.risk_free", sid, {"price": ev_price, "note": note})
     return get_signal(sid), [p["uid"] for p in storage.participations.find({"signal_id": sid, "status": "active"})]
 
+def parse_tp_list(text) -> list:
+    out = []
+    for x in str(text).split():
+        n = norm_number(x)
+        if n is None or n <= 0:
+            raise GoldError("err_setting_value", detail="قیمت تارگت معتبر نیست")
+        out.append(float(n))
+    if not out:
+        raise GoldError("err_setting_value", detail="قیمت تارگت معتبر نیست")
+    return out
+
+def check_tp_change(sig: dict, price_text) -> list:
+    """اعتبارسنجی تارگت جدید (سمت سود، منطبق بر سطح‌ها) و متفاوت بودن با تارگت فعلی."""
+    tps = parse_tp_list(price_text)
+    _check_levels(sig["direction"], float(sig["entry_low"]), float(sig["entry_high"]), float(sig["sl"]), tps)
+    if tps == [float(x) for x in sig["tps"]]:
+        raise GoldError("err_bad_state", detail="تارگت جدید با تارگت فعلی یکی است")
+    return tps
+
+def change_targets(sid: str, actor: int, price_text, note: str = ""):
+    """تغییر تارگت سیگنال فعال (نسخه‌ی جدید؛ مشارکت‌های قبلی با نسخه‌ی خودشان می‌مانند). (سیگنال, فهرست uid)"""
+    sig = need_signal(sid)
+    old = [float(x) for x in sig["tps"]]
+    tps = check_tp_change(sig, price_text)
+    new, uids = revise_signal(sid, actor, "tp " + " ".join(str(x) for x in tps))
+    _add_event(sid, "tp_change", actor, price=float(new["tps"][0]), note=note)
+    audit(actor, "signal.tp_change", sid, {"old": old, "new": tps, "note": note})
+    return new, uids
+
 def cancel_signal(sid: str, actor: int, reason: str):
     """(سیگنال, فهرست uid های حذف‌شده)."""
     sig = need_signal(sid)
