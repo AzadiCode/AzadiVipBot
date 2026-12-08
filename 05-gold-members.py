@@ -532,14 +532,17 @@ def set_verified_balance(uid: int, amount, actor: int) -> dict:
     n = norm_number(str(amount))
     if n is None or n <= 0:
         raise GoldError("err_balance")
-    lot_now = (u.get("pending_change") or {}).get("lot", u.get("lot"))
-    grp = fee_group(n, cfg(), lot_now)
-    patch_user(uid, verified_balance=float(n), last_verified_at=now_iso())
+    grp = fee_group(n, cfg(), u.get("lot"))
+    fields = {"verified_balance": float(n), "last_verified_at": now_iso()}
     if u["validation"] == "approved" and u.get("fee_pct") is not None:
         if grp["pct"] is None:
             raise GoldError("err_group_pct_unset", uid=uid)
-        if float(grp["pct"]) != u["fee_pct"] or grp["key"] != u.get("fee_group"):
-            _schedule_change(u, fee_pct=float(grp["pct"]), fee_group=grp["key"])
+        # گروه و درصد کارمزد فوری با موجودی جدید هماهنگ می‌شود
+        fields.update(fee_pct=float(grp["pct"]), fee_group=grp["key"])
+        pc = dict(u.get("pending_change") or {})
+        pc.pop("fee_pct", None); pc.pop("fee_group", None)
+        fields["pending_change"] = pc if set(pc) - {"effective_day"} else None
+    patch_user(uid, **fields)
     audit(actor, "member.balance", uid, {"verified": float(n), "group": grp["key"]})
     return get_user(uid)
 
@@ -579,9 +582,13 @@ def set_fee_pct(uid: int, pct, actor: int) -> dict:
     n = norm_number(str(pct))
     if n is None or n > 100:
         raise GoldError("err_setting_value", detail="درصد باید بین ۰ تا ۱۰۰ باشد")
-    eff = _schedule_change(u, fee_pct=float(n)) if u["validation"] == "approved" else None
-    if eff is None:
-        patch_user(uid, fee_pct=float(n))
+    # درصد کارمزد فوری اعمال می‌شود؛ تغییر در انتظارِ قدیمیِ درصد هم پاک می‌شود
+    pc = dict(u.get("pending_change") or {})
+    pc.pop("fee_pct", None)
+    if set(pc) <= {"effective_day"}:
+        pc = None
+    patch_user(uid, fee_pct=float(n), pending_change=pc)
+    eff = None
     audit(actor, "member.fee", uid, {"pct": float(n), "effective_day": eff})
     return get_user(uid)
 
