@@ -347,6 +347,8 @@ async def notify_risk_free(bot: Bot, sig: dict, uids: list, note: str = "", to_c
 
 async def notify_settlement(bot: Bot, invoices: list):
     for inv in invoices:
+        if inv.get("no_fee"):
+            continue                       # روز بدون کارمزد (خالص صفر یا منفی): صورت‌حسابی برای ارائه نیست
         await safe_send(bot, inv["uid"], t("settlement_ready"), kb([(BTN["invoice"], f"inv:{inv['invoice_id']}")]))
 
 

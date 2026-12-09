@@ -111,8 +111,12 @@ def settle_day(day: str, actor: int) -> dict:
 def get_invoice(invoice_id: str) -> Optional[dict]:
     return storage.invoices.get({"invoice_id": invoice_id})
 
-def user_invoices(uid: int, limit: int = 10) -> list:
-    return storage.invoices.find({"uid": uid}, sort=("day", -1), limit=limit)
+def user_invoices(uid: int, limit: int = 10, billable_only: bool = False) -> list:
+    """billable_only=True: روزهای بدون کارمزد (خالص صفر/منفی) صورت‌حساب‌نمایی نمی‌شوند."""
+    if not billable_only:
+        return storage.invoices.find({"uid": uid}, sort=("day", -1), limit=limit)
+    rows = storage.invoices.find({"uid": uid}, sort=("day", -1), limit=limit * 10)
+    return [i for i in rows if not i.get("no_fee")][:limit]
 
 def open_invoices() -> list:
     return storage.invoices.find({"status": {"$in": ["Pending", "Overdue"]}}, sort=("day", 1))

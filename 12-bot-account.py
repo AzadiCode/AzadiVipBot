@@ -334,7 +334,7 @@ def invoice_text(inv: dict) -> str:
              status=INVOICE_FA[inv["status"]], extra=Raw(_inv_extra(inv)))
 
 async def show_invoice_list(update: Update, u: dict):
-    invs = user_invoices(u["uid"], 8)
+    invs = user_invoices(u["uid"], 8, billable_only=True)
     if not invs:
         return await show(update, t("invoice_list_empty"),
                           kb([(BTN["report"], "m:rep")], [(BTN["performance_menu"], "m:performance_menu")], menu_button()))
