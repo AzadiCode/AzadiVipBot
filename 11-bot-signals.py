@@ -46,7 +46,10 @@ def signal_detail_text(snap: dict, p: dict) -> str:
     unit = D(p["contract_size"]) * D(p["lot"])
     risk_usd = abs(D(snap["entry"]) - D(snap["sl"])) * unit
     reward_usd = abs(D(snap["tps"][-1]) - D(snap["entry"])) * unit
-    lot_label = "حجم بیت‌کوین تو (هم‌ریسک با لات طلایت)" if is_btc(snap) else "لات ثابت تو"
+    if cfg().get("sizing_mode", "risk") == "risk":
+        lot_label = "حجم محاسبه‌شده برای ریسک ثابتت"
+    else:
+        lot_label = "حجم بیت‌کوین تو (هم‌ریسک با لات طلایت)" if is_btc(snap) else "لات ثابت تو"
     return t("signal_detail", price_line=member_price_line(snap), sid=snap["sid"], version=_version_tag(snap), badge=t("badge_participated"),
              symbol=sym_of(snap), direction=DIRECTION_FA[snap["direction"]], levels=levels_block(snap), rr=fmt_rr(m["rr_last"]),
              lot_label=Raw(lot_label), lot=fmt_lot(p["lot"]), risk_usd=fmt_money(risk_usd), reward_usd=fmt_money(reward_usd),
@@ -298,7 +301,7 @@ async def notify_results(bot: Bot, closed: dict, to_channel: bool = True,
                                                  exit_price=fmt_price(r["exit_price"]),
                                                  pips=fmt_pips(to_pips(r["price_move"], pip), signed=True),
                                                  rr=_fmt_r(sig.get("exit_rr")), lot=fmt_lot(p["lot"]),
-                                                 lot_label=Raw("حجم بیت‌کوین" if is_btc(sig) else "لات ثابت"),
+                                                 lot_label=Raw("حجم" if cfg().get("sizing_mode", "risk") == "risk" else ("حجم بیت‌کوین" if is_btc(sig) else "لات ثابت")),
                                                  net=fmt_pnl(r["net"]), note=note), None, member_photo)
         except Exception:
             log.exception(f"ارسال نتیجه به {p['uid']}")

@@ -577,6 +577,27 @@ def set_lot(uid: int, lot, actor: int) -> dict:
                                      "pct": changes.get("fee_pct")})
     return get_user(uid)
 
+def user_risk_usd(u: dict, s: dict = None) -> float:
+    """ریسک ثابت هر سیگنال (دلار): مبلغ اختصاصی عضو، وگرنه مبلغ ثابت پله‌ی او (بدون محاسبه‌ی درصدی از موجودی)."""
+    s = s or cfg()
+    if u.get("risk_usd"):
+        return float(u["risk_usd"])
+    bal = u.get("verified_balance") or u.get("declared_balance") or 0
+    n = FEE_KEYS.index(fee_group(bal, s)["key"]) + 1
+    return float(s.get(f"risk_usd_t{n}") or 0)
+
+
+def set_risk(uid: int, value, actor: int) -> dict:
+    """ریسک ثابت هر سیگنال به دلار؛ 0 = برگشت به مبلغ پیش‌فرض پله."""
+    u = need_user(uid)
+    n = norm_number(str(value).strip())
+    if n is None or n < 0:
+        raise GoldError("err_setting_value", detail="ریسک را به دلار بفرست (مثلاً 20)؛ 0 = پیش‌فرض پله")
+    patch_user(uid, risk_usd=(float(n) if n > 0 else None), risk_pct=None)
+    audit(actor, "member.risk", uid, {"value": float(n)})
+    return get_user(uid)
+
+
 def set_fee_pct(uid: int, pct, actor: int) -> dict:
     u = need_user(uid)
     n = norm_number(str(pct))

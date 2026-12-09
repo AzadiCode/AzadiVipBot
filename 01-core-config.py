@@ -76,6 +76,13 @@ ROLE_PERMS = {
 # ══════════════════════════════════════════════════════════════════════
 SETTINGS_SCHEMA = {
     # گروه‌های کارمزدی (بخش ۳.۳) — مبنا: لات ثابت عضو (پیش‌فرض) یا موجودی تأییدشده
+    # مدیریت ریسک: حجم هر سیگنال از روی «ریسک ثابت دلاری» عضو و فاصله‌ی حد ضرر همان سیگنال محاسبه می‌شود
+    "sizing_mode":       ("str",    "risk", "روش حجم: risk = حجم هر سیگنال از ریسک ثابت عضو و حد ضرر سیگنال | lot = لات ثابت عضو (روش قدیمی). مثال: /set sizing_mode lot"),
+    "risk_usd_t1":       ("float",  10.0,  "ریسک ثابت هر سیگنال (دلار) برای پله ۱ — عضوی که ریسک اختصاصی ندارد. مبلغ ثابت است و از روی موجودی محاسبه نمی‌شود"),
+    "risk_usd_t2":       ("float",  20.0,  "ریسک ثابت هر سیگنال (دلار) برای پله ۲"),
+    "risk_usd_t3":       ("float",  30.0,  "ریسک ثابت هر سیگنال (دلار) برای پله ۳"),
+    "risk_usd_t4":       ("float",  40.0,  "ریسک ثابت هر سیگنال (دلار) برای پله ۴"),
+    "risk_usd_t5":       ("float",  60.0,  "ریسک ثابت هر سیگنال (دلار) برای پله ۵"),
     "fee_basis":         ("str",    "balance", "مبنای گروه کارمزدی (در هر دو حالت ۵ پله): balance = بر اساس موجودی تأییدشده (پیش‌فرض) | lot = بر اساس لات ثابت عضو"),
     "fee_lot_tier1_max": ("float",  0.02,  "[مبنای لات] پله ۱: لات تا این عدد"),
     "fee_lot_tier2_max": ("float",  0.03,  "[مبنای لات] پله ۲: لات بیشتر از پله ۱ تا این عدد"),
@@ -169,8 +176,8 @@ SETTINGS_GROUPS = [
      ["fee_basis", "fee_pct_low", "fee_pct_mid", "fee_pct_high", "fee_pct_top", "fee_pct_max",
       "fee_tier1_max", "fee_tier2_max", "fee_tier3_max", "fee_tier4_max",
       "fee_lot_tier1_max", "fee_lot_tier2_max", "fee_lot_tier3_max", "fee_lot_tier4_max"]),
-    ("lot", "لات", "محدوده‌ی لات ثابت عضو و حداقل/حداکثر نسبت به موجودی",
-     ["lot_step", "lot_t1_min", "lot_t1_max", "lot_t2_min", "lot_t2_max", "lot_t3_min", "lot_t3_max", "lot_t4_min", "lot_t4_max", "lot_t5_min", "lot_t5_max"]),
+    ("lot", "لات", "روش حجم (ریسک ثابت یا لات ثابت) و محدوده‌ی لات",
+     ["sizing_mode", "risk_usd_t1", "risk_usd_t2", "risk_usd_t3", "risk_usd_t4", "risk_usd_t5", "lot_step", "lot_t1_min", "lot_t1_max", "lot_t2_min", "lot_t2_max", "lot_t3_min", "lot_t3_max", "lot_t4_min", "lot_t4_max", "lot_t5_min", "lot_t5_max"]),
     ("calc", "محاسبه مرجع", "عددهای پایه‌ی محاسبه‌ی پیپ و سود",
      ["contract_size", "ref_cost_per_lot", "pip_size"]),
     ("btc", "بیت‌کوین", "حجم خودکار سیگنال بیت‌کوین بر پایه‌ی لات طلای هر عضو",

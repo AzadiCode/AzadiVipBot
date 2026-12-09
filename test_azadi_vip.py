@@ -305,8 +305,8 @@ class LotBoundsAndMigration(Base):
         self.member(10, balance=5000, lot="0.10")
         gp.patch_user(10, fee_pct=12.0)                                       # نرخ دستی ادمین
         u = gp.set_lot(10, "0.40", OWNER)
-        self.assertEqual(u["pending_change"]["lot"], 0.40)
-        self.assertNotIn("fee_pct", u["pending_change"])                      # نرخ دستی بازنویسی نمی‌شود
+        self.assertEqual(u["lot"], 0.40)                                      # تغییر لات فوری اعمال می‌شود
+        self.assertEqual(u["fee_pct"], 12.0)                                  # نرخ دستی بازنویسی نمی‌شود
 
     # ── هماهنگ‌سازی اعضای فعلی ──
     def test_sync_applies_now_when_no_participation_today(self):

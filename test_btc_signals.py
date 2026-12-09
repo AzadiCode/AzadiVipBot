@@ -13,6 +13,9 @@ BTC = "btc\nbuy 97000\nsl 96500\ntp 97800 98500"
 
 
 class BtcBase(T.Base):
+    def setUp(self):
+        super().setUp()
+        self.gp.set_setting("sizing_mode", "lot", OWNER)      # این تست‌ها منطق «لات ثابت» را می‌سنجند
     def btc_signal(self, entry=97000, sl=96500, tps=(97800,), direction="BUY", publish=True):
         gp = self.gp
         s = gp.create_signal(OWNER, {"symbol": "BTCUSD", "direction": direction, "entry_low": D(entry),
@@ -218,3 +221,42 @@ class AdminFlow(T.BotBase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=1)
+
+
+class RiskSizing(T.Base):
+    """حجم هر سیگنال از ریسک ثابت عضو و حد ضرر همان سیگنال."""
+    def _sig(self, entry, sl, tps):
+        gp = self.gp
+        s = gp.create_signal(OWNER, {"symbol": "XAUUSD", "direction": "BUY", "entry_low": D(entry),
+                                     "entry_high": D(entry), "sl": D(sl), "tps": [D(x) for x in tps]})
+        return gp.publish_signal(s["sid"], OWNER)
+
+    def test_same_risk_whatever_the_stop_and_reward(self):
+        gp = self.gp
+        self.member(1, balance=1000, lot="0.05")
+        gp.set_risk(1, "20", OWNER)
+        a = self._sig(2000, 1998, (2008,))         # حد ضرر ۲$ ⇒ ۰.۱۰ لات
+        b = self._sig(2000, 1990, (2020,))         # حد ضرر ۱۰$ ⇒ ۰.۰۲ لات
+        pa = gp.participate(1, a["sid"])["participation"]
+        pb = gp.participate(1, b["sid"])["participation"]
+        self.assertEqual((pa["lot"], pb["lot"]), (0.10, 0.02))
+        self.assertAlmostEqual(2 * 100 * pa["lot"], 20)
+        self.assertAlmostEqual(10 * 100 * pb["lot"], 20)
+
+    def test_default_risk_is_fixed_per_tier_not_percent_of_balance(self):
+        gp = self.gp
+        self.member(2, balance=100, lot="0.01")
+        self.assertEqual(gp.user_risk_usd(gp.get_user(2)), 10.0)           # پله ۱
+        self.member(4, balance=1000, lot="0.05")
+        self.assertEqual(gp.user_risk_usd(gp.get_user(4)), 40.0)           # پله ۴
+        gp.set_risk(4, "25", OWNER)
+        self.assertEqual(gp.user_risk_usd(gp.get_user(4)), 25.0)
+        gp.set_risk(4, "0", OWNER)
+        self.assertEqual(gp.user_risk_usd(gp.get_user(4)), 40.0)
+
+    def test_lot_mode_still_fixed(self):
+        gp = self.gp
+        gp.set_setting("sizing_mode", "lot", OWNER)
+        self.member(3, balance=1000, lot="0.05")
+        p = gp.participate(3, self._sig(2000, 1998, (2008,))["sid"])["participation"]
+        self.assertEqual(p["lot"], 0.05)

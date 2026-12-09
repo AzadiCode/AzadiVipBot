@@ -115,12 +115,17 @@ def day_text(day: str, with_users: bool = True) -> str:
         txt += "\n\n" + "\n".join(lines)
     return txt
 
+def _risk_label(u: dict) -> str:
+    r = user_risk_usd(u)
+    src = "اختصاصی" if u.get("risk_usd") else "پیش‌فرض پله"
+    return f"{fmt_money(r)} ({src})" if r else "—"
+
 def user_card(u: dict) -> str:
     pc = u.get("pending_change")
     return t("a_user_card", uid=u["uid"], name=user_ref(u, full=True), status=VALIDATION_FA[u["validation"]],
              declared=fmt_money(u["declared_balance"]) if u.get("declared_balance") else "—",
              verified=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
-             lot=fmt_lot(u["lot"]) if u.get("lot") else "—", group=group_label(u.get("fee_group")),
+             lot=fmt_lot(u["lot"]) if u.get("lot") else "—", risk=_risk_label(u), group=group_label(u.get("fee_group")),
              pct=fmt_pct(u.get("fee_pct")), warnings=u.get("warnings", 0),
              restricted=Raw(t("a_restricted_yes", reason=u.get("restrict_reason", "")) if u.get("restricted") else t("a_word_no")),
              verified_at=fmt_dt(u.get("last_verified_at")),
@@ -143,7 +148,7 @@ def panel_user(viewer: int, u: dict):
         rows.append([(BTN["a_recheck"], f"adm:rc:{uid}")])
     if can(viewer, "*"):
         rows.append([(BTN["a_set_bal"], f"adm:ua:bal:{uid}"), (BTN["a_set_lot"], f"adm:ua:lot:{uid}")])
-        rows.append([(BTN["a_set_fee"], f"adm:ua:fee:{uid}")])
+        rows.append([(BTN["a_set_fee"], f"adm:ua:fee:{uid}"), (BTN["a_set_risk"], f"adm:ua:risk:{uid}")])
         extra.append((BTN["a_history"], f"adm:uh:{uid}"))
         extra.append((BTN["a_user_parts"], f"adm:up:{uid}"))
     if extra:
@@ -762,7 +767,7 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         if action in ("warn", "restrict", "suspend"):
             set_awaiting(uid, {"type": "a_user_act", "uid": target, "action": action})
             return await safe_send(bot, uid, t("a_ask_user_reason", uid=user_ref(uid=target), action=BTN[f"a_{action}"]), _cancel_kb())
-        if action in ("bal", "lot", "fee"):
+        if action in ("bal", "lot", "fee", "risk"):
             if not can(uid, "*"):
                 return await safe_send(bot, uid, t("no_permission"))
             set_awaiting(uid, {"type": f"a_set_{action}", "uid": target})
@@ -1197,9 +1202,9 @@ async def _run_admin_awaiting(update, ctx, uid, bot, typ, aw, text):
                                kb(_nav("adm:cases")))
     if not can(uid, "*") and typ not in ("a_find", "a_user_act"):
         return await safe_send(bot, uid, t("no_permission"))
-    if typ in ("a_set_bal", "a_set_lot", "a_set_fee"):
+    if typ in ("a_set_bal", "a_set_lot", "a_set_fee", "a_set_risk"):
         target = aw["uid"]
-        fn = {"a_set_bal": set_verified_balance, "a_set_lot": set_lot, "a_set_fee": set_fee_pct}[typ]
+        fn = {"a_set_bal": set_verified_balance, "a_set_lot": set_lot, "a_set_fee": set_fee_pct, "a_set_risk": set_risk}[typ]
         card, markup = panel_user(uid, fn(target, text, uid))
         return await safe_send(bot, uid, card, markup)
     if typ == "a_wiz":
@@ -1454,6 +1459,11 @@ async def cmd_setlot(update, ctx, uid):
 @admin_cmd("*", "/setfee شناسه درصد", 2)
 async def cmd_setfee(update, ctx, uid):
     u = set_fee_pct(_int(ctx.args[0]), ctx.args[1], uid)
+    await safe_send(ctx.bot, uid, user_card(u))
+
+@admin_cmd("*", "/setrisk شناسه ریسک(دلار)", 2)
+async def cmd_setrisk(update, ctx, uid):
+    u = set_risk(_int(ctx.args[0]), ctx.args[1], uid)
     await safe_send(ctx.bot, uid, user_card(u))
 
 @admin_cmd("*", "/syncfees")

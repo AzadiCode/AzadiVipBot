@@ -33,15 +33,29 @@ def pip_for(x) -> Decimal:
     pip = D(cfg().get(key) or default)
     return pip if pip > 0 else D(default)
 
-def member_lot_for(sig: dict, base_lot) -> float:
+def member_lot_for(sig: dict, base_lot, u: dict = None) -> float:
     """
-    حجم این عضو برای این سیگنال. طلا: همان لات ثابت عضو.
-    بیت‌کوین (با btc_auto_lot روشن): طوری که ضرر رسیدن به حد ضرر ≈ ضرر یک سیگنال طلا با همان لات عضو
-    و حد ضرر مبنا (btc_ref_gold_stop). مثال: لات طلا 0.02 و حد ضرر مبنا 10$ ⇒ ریسک 20$؛ حد ضرر 500$ در BTC ⇒ حجم 0.04.
+    حجم این عضو برای این سیگنال.
+    sizing_mode=risk (پیش‌فرض): حجم = ریسک ثابت عضو ÷ (فاصله‌ی ورود تا حد ضرر × اندازه‌ی قرارداد)؛ رو به پایین روی گام
+      گرد می‌شود تا ریسک از مقدار تعیین‌شده بیشتر نشود، و بین کمترین/بیشترین لات نگه داشته می‌شود.
+    sizing_mode=lot: طلا همان لات ثابت عضو؛ بیت‌کوین (btc_auto_lot) حجم هم‌ریسک با طلا.
     """
+    s = cfg()
+    if u is not None and s.get("sizing_mode", "risk") == "risk":
+        risk = D(str(user_risk_usd(u, s)))
+        stop = abs(D(str(sig["entry"])) - D(str(sig["sl"])))
+        contract = D(str(contract_for(sig)))
+        if risk > 0 and stop > 0 and contract > 0:
+            if is_btc(sig):
+                step, lo, hi = D(str(s["btc_lot_step"])), D(str(s["btc_lot_min"])), D(str(s["btc_lot_max"]))
+            else:
+                step, lo, hi = D(str(s["lot_step"])), D(str(s["lot_t1_min"])), D(str(s["lot_t5_max"]))
+            raw = risk / (stop * contract)
+            lot = (raw / step).to_integral_value(rounding="ROUND_FLOOR") * step
+            return float(min(max(lot, lo), hi))
+        # ریسک یا موجودی ثبت نشده ⇒ برمی‌گردد به لات ثابت
     if not is_btc(sig):
         return float(base_lot)
-    s = cfg()
     if not s.get("btc_auto_lot", True):
         return float(base_lot)
     return float(btc_equivalent_lot(
@@ -510,7 +524,7 @@ def participate(uid: int, sid: str) -> dict:
 
     u = profile_for_day(u, sig["day"])
     s = cfg()
-    lot = member_lot_for(sig, u["lot"])               # طلا: لات ثابت عضو | بیت‌کوین: حجم هم‌ریسک با طلا
+    lot = member_lot_for(sig, u["lot"], u)            # حجم از ریسک ثابت عضو و حد ضرر همین سیگنال (یا لات ثابت در حالت lot)
     with _ledger_lock:
         for _attempt in range(6):
             dup = storage.participations.get({"uid": uid, "signal_id": sid})
