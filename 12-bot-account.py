@@ -62,12 +62,17 @@ async def cb_account(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
     if data.startswith("invpay:"):
         return await claim_pay(update, ctx, u, data[7:])
     if data == "m:req":
+        first = (BTN["req_risk"], "req:risk") if cfg().get("sizing_mode", "risk") == "risk" else (BTN["req_lot"], "req:lot")
         return await show(update, t("recheck_menu"),
-                          kb([(BTN["req_lot"], "req:lot")], [(BTN["req_balance"], "req:balance")], menu_button()))
-    if data in ("req:lot", "req:balance"):
+                          kb([first], [(BTN["req_balance"], "req:balance")], menu_button()))
+    if data in ("req:lot", "req:balance", "req:risk"):
         kind = data[4:]
         set_awaiting(uid, {"type": "req", "kind": kind})
-        return await show(update, t("ask_req_lot" if kind == "lot" else "ask_req_balance"), kb(menu_button()))
+        if kind == "risk":
+            ask = t("ask_req_risk", current=fmt_money(user_risk_usd(u)))
+        else:
+            ask = t("ask_req_lot" if kind == "lot" else "ask_req_balance")
+        return await show(update, ask, kb(menu_button()))
     if data == "m:exc":
         rows = [[(label, f"exc:{k}")] for k, label in EXC_KIND_FA.items()]
         return await show(update, t("exc_menu"), kb(*rows, menu_button()))
@@ -89,9 +94,13 @@ def panel_text(u: dict) -> str:
         if "lot" in pc: parts.append(t("a_pending_lot", value=fmt_lot(pc["lot"])))
         if "fee_pct" in pc: parts.append(t("a_pending_fee", value=fmt_pct(pc["fee_pct"])))
         pending = t("account_pending_change", day=pc["effective_day"], change="، ".join(parts))
+    if cfg().get("sizing_mode", "risk") == "risk":
+        size_line = t("account_risk_line", risk=fmt_money(user_risk_usd(u)))
+    else:
+        size_line = t("account_lot_line", lot=fmt_lot(u["lot"]))
     return t("account_card", status=VALIDATION_FA[u["validation"]],
              balance=fmt_money(u["verified_balance"]) if u.get("verified_balance") else "—",
-             lot=fmt_lot(u["lot"]), group=group_label(u.get("fee_group")),
+             size_line=Raw(size_line), group=group_label(u.get("fee_group")),
              pct=fmt_pct(u.get("fee_pct")),
              warnings=Raw(t("account_warnings_line", count=u["warnings"]) if u.get("warnings") else ""),
              pending=Raw(pending))
@@ -189,11 +198,11 @@ def _sig_kind(s: dict) -> str:
 
 def _week_stats(sigs: list) -> dict:
     kinds = [_sig_kind(s) for s in sigs]
-    pips = sum((D(str(s["exit_pips"])) for s in sigs if s.get("exit_pips") is not None and _sig_kind(s) != "cancel"), Decimal(0))
+    rr_total = sum((D(str(s["exit_rr"])) for s in sigs if s.get("exit_rr") is not None and _sig_kind(s) != "cancel"), Decimal(0))
     wins, losses = kinds.count("win"), kinds.count("loss")
     decided = wins + losses + kinds.count("flat")
     return {"count": len(sigs), "wins": wins, "losses": losses, "flat": kinds.count("flat"),
-            "cancelled": kinds.count("cancel"), "open": kinds.count("open"), "pips": pips,
+            "cancelled": kinds.count("cancel"), "open": kinds.count("open"), "rr_total": rr_total,
             "rate": f"{round(wins * 100 / decided)}%" if decided else "—"}
 
 def signal_weeks(limit: int = 8) -> list:
@@ -213,7 +222,7 @@ def _week_summary_text(mon: date, sigs: list) -> str:
     st = _week_stats(sigs)
     week_range = _week_range(mon)
     # _week_range already converts Gregorian dates to Jalali; t() keeps digits Latin.
-    return t("weekly_head", range=week_range, pips=fmt_pips(st["pips"], signed=True))
+    return t("weekly_head", range=week_range, rr=_fmt_r(st["rr_total"]))
 
 
 def _day_summary_text(day: date, sigs: list) -> str:
@@ -225,22 +234,17 @@ def _day_summary_text(day: date, sigs: list) -> str:
         kind = _sig_kind(s)
         if kind == "cancel":
             continue
-        exit_pips = s.get("exit_pips")
-        if exit_pips is not None and D(str(exit_pips)) == 0:
-            pips = "0 پیپ (ریسک فری تاچ)"
-        else:
-            pips = f"{fmt_pips(exit_pips, signed=True)} پیپ" if exit_pips is not None else "—"
         signal_rr = "—"
         if s.get("exit_rr") is not None:
             rr_value = D(str(s["exit_rr"]))
             rr_total += rr_value
             rr_count += 1
-            signal_rr = f"{rr_value:+.1f}R"
+            signal_rr = "0R (ریسک فری تاچ)" if rr_value == 0 else f"{rr_value:+.1f}R"
         lines.append(t("weekly_signal", sid=s["sid"], symbol=s.get("symbol") or "XAUUSD",
-                       direction=DIRECTION_FA[s["direction"]], pips=pips, rr=signal_rr))
+                       direction=DIRECTION_FA[s["direction"]], rr=signal_rr))
     date_text = _latin_digits(jalali_str(day.isoformat()))
     head = t("weekly_day_head", day=_WDAYS[day.weekday()], date=date_text)
-    total = t("weekly_day_total", pips=fmt_pips(st["pips"], signed=True))
+    total = t("weekly_day_total", rr=_fmt_r(st["rr_total"]))
     cancelled = t("weekly_cancelled_total", count=st["cancelled"]) if st["cancelled"] else ""
     sections = [head, "\n".join(lines) if lines else "", total, cancelled]
     return "\n\n".join(part for part in sections if part)

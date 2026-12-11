@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
 # ═══ 16-signal-card ═══
 # کارت گرافیکی سیگنال (PNG) با Pillow — فشرده و افقی (۱۰۸۰×۵۶۰)، بدون مدل و بدون دیتای قیمت.
-#   • اطلاعیه (کانال، پیش‌فرض): فقط «سیگنال جدید ثبت شد» + نماد و مهلت؛ هیچ جهت، پیپ، ریسک به ریوارد
+#   • اطلاعیه (کانال، پیش‌فرض): فقط «سیگنال جدید ثبت شد» + نماد و مهلت؛ هیچ جهت، ریسک به ریوارد
 #                            یا قیمتی نمایش داده نمی‌شود (channel_post_mode = notice).
-#   • teaser (کانال):        جهت، فاصله‌ها به پیپ، ریسک به ریوارد؛ قیمت‌ها فقط با channel_show_levels.
+#   • teaser (کانال):        جهت و ریسک به ریوارد (R)؛ قیمت‌ها فقط با channel_show_levels.
 #   • نسخه‌ی کامل (ربات):    همراه قیمت‌های ورود، حد ضرر و اهداف برای عضوِ مشارکت‌کننده.
 # عکس دستی ادمین همیشه اولویت دارد؛ کارت فقط جای خالی را پر می‌کند.
 #
@@ -192,14 +192,13 @@ def _card_logo_image(size_px: int):
 def card_data(snap: dict, with_prices: bool, notice: bool = False) -> dict:
     c = cfg()
     m = metrics_of(snap)
-    levels = [{"name": "SL", "kind": "sl", "price": D(snap["sl"]), "pips": f"-{fmt_pips(m['risk'])}", "rr": None}]
+    levels = [{"name": "SL", "kind": "sl", "price": D(snap["sl"]), "r": "-1R", "rr": None}]
     low, high = D(snap["entry_low"]), D(snap["entry_high"])
-    levels.append({"name": "ENTRY", "kind": "entry", "price": D(snap["entry"]), "pips": "",
+    levels.append({"name": "ENTRY", "kind": "entry", "price": D(snap["entry"]), "r": "",
                    "rr": None, "range": f"{fmt_price(low)}–{fmt_price(high)}" if low != high else ""})
     for i, tp in enumerate(m["targets"], 1):
         levels.append({"name": f"TP{i}", "kind": "tp", "n": i, "price": tp["price"],
-                       "pips": f"+{fmt_pips(tp['pips'])}", "rr": fmt_rr(tp["rr"])})
-    last = m["targets"][-1] if m["targets"] else {"pips": 0}
+                       "r": f"+{fmt_rplain(tp['rr'])}" if tp["rr"] is not None else "—", "rr": fmt_rr(tp["rr"])})
     return {
         "sid": snap["sid"], "symbol": snap.get("symbol") or "XAUUSD", "buy": snap["direction"] == "BUY",
         "with_prices": bool(with_prices) and not notice, "notice": bool(notice), "levels": levels,
@@ -207,7 +206,7 @@ def card_data(snap: dict, with_prices: bool, notice: bool = False) -> dict:
         "custom": {k_: str(c.get(k_) or "").strip() for k_ in ("card_notice_title", "card_notice_note",
                                                               "card_notice_cta", "card_notice_warn",
                                                               "card_notice_foot", "card_notice_cap")},
-        "risk_pips": fmt_pips(m["risk"]), "reward_pips": fmt_pips(last["pips"]), "rr": fmt_rr(m["rr_last"]),
+        "risk_r": "1R", "reward_r": fmt_rplain(m["rr_last"]), "rr": fmt_rr(m["rr_last"]),
         "valid_until": fmt_time(snap.get("valid_until")) if snap.get("valid_until") else "",
         "stamp": fmt_dt(snap.get("published_at") or now_iso()), "tz": c.get("timezone", ""),
         "lang": card_lang_of(c.get("card_lang")), "logo": bool(c.get("card_logo", True)),
@@ -344,7 +343,7 @@ def render_card(data: dict) -> bytes:
     text(d, (1036, 38), data["symbol"], 36, C["text"], True, "rm")
     text(d, (1036, 76), data["sid"], 22, C["muted"], False, "rm")
 
-    # ── اطلاعیه (کانال): بدون جهت، پیپ، ریسک به ریوارد و قیمت ──
+    # ── اطلاعیه (کانال): بدون جهت، ریسک به ریوارد و قیمت ──
     if notice:
         rrect(d, DIR, 26, fill=C["panel"], outline=accent, width=3)
         lock(d, 86, 170, C["gold"])
@@ -356,8 +355,8 @@ def render_card(data: dict) -> bytes:
         pub_t = data.get("pub_time", "")
         if data.get("notice_rr"):                                # فقط ریسک، ریوارد و ریسک به ریوارد؛ جهت و قیمت مخفی
             tiles = ((L["valid_short"], data["valid_until"] or "—", C["muted"]),
-                     (L["risk"], f"{data['risk_pips']} pips", C["sell"]),
-                     (L["reward"], f"{data['reward_pips']} pips", C["buy"]), (L["rr"], data["rr"], C["gold"]))
+                     (L["risk"], data["risk_r"], C["sell"]),
+                     (L["reward"], data["reward_r"], C["buy"]), (L["rr"], data["rr"], C["gold"]))
             x0, gap_t, tile_w = 420, 10, 148
         else:
             tiles = ((L["sym"], data["symbol"], C["gold"]), (L["valid_short"], data["valid_until"] or "—", C["buy"]),
@@ -402,7 +401,7 @@ def render_card(data: dict) -> bytes:
         text(d, (136, 224), L["cap_buy"] if buy else L["cap_sell"], 22, C["muted"], False)
 
         # ── سه کاشی ──
-        tiles = ((L["risk"], f"{data['risk_pips']} pips", C["sell"]), (L["reward"], f"{data['reward_pips']} pips", C["buy"]),
+        tiles = ((L["risk"], data["risk_r"], C["sell"]), (L["reward"], data["reward_r"], C["buy"]),
                  (L["rr"], data["rr"], C["gold"]))
         x0, gap_t, tile_w = 420, 14, 198
         for i, (label, value, col) in enumerate(tiles):
@@ -450,9 +449,9 @@ def render_card(data: dict) -> bytes:
                 sub = lv["range"] if full else L["inbot"]
             elif full:
                 main = fmt_price(lv["price"])
-                sub = f"{lv['pips']} pips" + (f" · {lv['rr']}" if lv["rr"] else "")
+                sub = lv["r"] + (f" · {lv['rr']}" if lv["rr"] else "")
             else:
-                main = f"{lv['pips']} pips"
+                main = lv["r"]
                 sub = f"R:R {lv['rr']}" if lv["rr"] else L["maxloss"]
             text(d, (px, 408), main, 30 if (full or lv["kind"] != "entry") else 24, C["text"], True, "mm")
             text(d, (px, 442), sub, 18, C["muted"], False, "mm")

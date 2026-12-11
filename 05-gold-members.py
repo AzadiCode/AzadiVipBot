@@ -176,6 +176,15 @@ def fmt_rr(x) -> str:
         body = body[:-2]
     return f"1:{body}"
 
+def fmt_rplain(x) -> str:
+    """ریوارد به‌صورت R بدون علامت: 2R یا 1.7R؛ نامشخص ⇒ —"""
+    if x is None:
+        return "—"
+    body = f"{D(x).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP):f}"
+    if body.endswith(".0"):
+        body = body[:-2]
+    return f"{body}R"
+
 def fmt_pct(x) -> str:
     if x is None:
         return "تعیین نشده"
@@ -622,6 +631,8 @@ def create_request(uid: int, kind: str, text: str):
     u = need_user(uid)
     n = norm_number(text)
     if n is None or n <= 0:
+        if kind == "risk":
+            return None, ("err_setting_value", {"detail": "ریسک ثابت رو به دلار و به‌صورت عدد بفرست (مثلاً 20)"})
         return None, ("err_balance" if kind == "balance" else "err_lot_invalid", {})
     if kind == "lot":
         err = validate_lot(n, u.get("verified_balance") or u.get("declared_balance") or 0, cfg())
@@ -629,7 +640,7 @@ def create_request(uid: int, kind: str, text: str):
             return None, err
     if storage.requests.count({"uid": uid, "type": kind, "status": "pending"}):
         return None, ("request_open_exists", {})
-    current = u.get("lot") if kind == "lot" else u.get("verified_balance")
+    current = u.get("lot") if kind == "lot" else (user_risk_usd(u) if kind == "risk" else u.get("verified_balance"))
     r = {"rid": new_id("R"), "uid": uid, "type": kind, "value": float(n), "current": current,
          "status": "pending", "created_at": now_iso()}
     storage.requests.insert(r)
@@ -646,8 +657,12 @@ def decide_request(rid: str, actor: int, approve: bool, note: str = ""):
     eff = None
     if approve:
         try:
-            u = set_lot(r["uid"], r["value"], actor) if r["type"] == "lot" \
-                else set_verified_balance(r["uid"], r["value"], actor)
+            if r["type"] == "lot":
+                u = set_lot(r["uid"], r["value"], actor)
+            elif r["type"] == "risk":
+                u = set_risk(r["uid"], r["value"], actor)
+            else:
+                u = set_verified_balance(r["uid"], r["value"], actor)
         except GoldError:
             storage.requests.update({"rid": rid}, set={"status": "pending"})   # بازگردانی؛ ادمین مشکل را اصلاح کند
             raise

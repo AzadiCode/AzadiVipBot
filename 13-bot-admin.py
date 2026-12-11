@@ -157,7 +157,7 @@ def panel_user(viewer: int, u: dict):
     return user_card(u), kb(*rows)
 
 def signal_body(s: dict) -> Raw:
-    """بدنه‌ی کارت سیگنال برای ادمین: سطوح با پیپ، ریسک به ریوارد، مهلت دریافت و وضعیت عکس."""
+    """بدنه‌ی کارت سیگنال برای ادمین: سطوح با ریوارد، ریسک به ریوارد، مهلت دریافت و وضعیت عکس."""
     if s["status"] == "draft":
         valid = t("a_valid_draft", minutes=s["valid_min"])
     else:
@@ -238,8 +238,8 @@ def panel_signal(sid: str):
     extra += t("a_signal_exit_line", price=fmt_price(s["exit_price"])) if s.get("exit_price") else ""
     if s.get("outcome"):
         extra += t("a_signal_outcome_line", outcome=outcome_label(s))
-        if s.get("exit_pips") is not None:
-            extra += f"  |  {fmt_pips(s['exit_pips'], signed=True)} پیپ  |  {_fmt_r(s.get('exit_rr'))}"
+        if s.get("exit_rr") is not None:
+            extra += f"  |  {_fmt_r(s.get('exit_rr'))}"
     if s.get("events"):
         lines = [t("a_signal_event_line", at=fmt_dt(e["at"]), label=EVENT_FA.get(e["kind"], e["kind"]),
                    price=Raw(t("a_ev_price", price=fmt_price(e["price"])) if e.get("price") else ""),
@@ -1095,7 +1095,7 @@ def _confirm_card(aw: dict):
         info = classify_outcome(sig, norm_number(str(aw["price"])))
         detail = t("a_cd_close", price=fmt_price(norm_number(str(aw["price"]))),
                    outcome=OUTCOME_FA.get(info["outcome"], info["outcome"]) + (f" {info['hit_tp']}" if info["hit_tp"] else ""),
-                   pips=fmt_pips(info["exit_pips"], signed=True), rr=_fmt_r(info["exit_rr"]), count=count, note=_admin_note(note))
+                   rr=_fmt_r(info["exit_rr"]), count=count, note=_admin_note(note))
     elif kind == "cancel":
         detail = t("a_cd_cancel", reason=aw.get("reason") or "—", count=count)
     elif kind == "tp_change":
@@ -1103,7 +1103,7 @@ def _confirm_card(aw: dict):
                    count=count, note=_admin_note(note))
     elif kind == "risk_free" and aw.get("price"):
         st = _rf_stats(sig, aw["price"])
-        detail = t("a_cd_rf_price", price=fmt_price(norm_number(str(aw["price"]))), pips=st["pips"], rr=st["rr"],
+        detail = t("a_cd_rf_price", price=fmt_price(norm_number(str(aw["price"]))), rr=st["rr"],
                    count=count, note=_admin_note(note))
     else:
         detail = t("a_cd_event", count=count, note=_admin_note(note))

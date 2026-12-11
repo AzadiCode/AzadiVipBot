@@ -1999,8 +1999,9 @@ class SignalCardsAndPhotos(BotBase):
         sig = self.draft()
         self.click(OWNER, f"adm:pub:{sig['sid']}")
         post = self.bot.texts("-100123")[0]
-        for needle in ("55", "45", "95", "1:0.8", "1:1.7", "XAUUSD"):
+        for needle in ("1R", "1:0.8", "1:1.7", "XAUUSD"):
             self.assertIn(needle, post)
+        self.assertNotIn("پیپ", post)                            # دیگر پیپ نمایش داده نمی‌شود
         for hidden in ("2650", "2645", "2655", "2660"):
             self.assertNotIn(hidden, post)
 
@@ -2021,8 +2022,9 @@ class SignalCardsAndPhotos(BotBase):
         self.click(OWNER, f"adm:pub:{sig['sid']}")
         self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sig['sid']}"])
         card = [m for m in self.bot.texts(7) if "2650.50" in m][0]
-        for needle in ("55 پیپ", "45 پیپ", "95 پیپ", "1:1.7", "0.10", "$55.00", "$95.00"):
+        for needle in ("1:1.7", "0.10", "$55.00", "$95.00"):
             self.assertIn(needle, card)
+        self.assertNotIn("پیپ", card)
         self.assertNotIn("نسخه", card)                       # نسخه‌ی ۱ نمایش داده نمی‌شود
 
     def test_wizard_builds_draft_step_by_step(self):
@@ -2113,8 +2115,8 @@ class SignalCardsAndPhotos(BotBase):
         self.click(OWNER, f"adm:pub:{sig['sid']}")
         self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sig['sid']}"])
         self.cmd(gp.cmd_closesignal, OWNER, f"/closesignal {sig['sid']} 2655", [sig["sid"], "2655"])
-        self.assertTrue(any("+45 پیپ" in m for m in self.bot.texts(7)))
-        self.assertTrue(any("+45 پیپ" in m and "بسته شد" in m for m in self.bot.texts("-100123")))
+        self.assertTrue(any("+0.8R" in m and "پیپ" not in m for m in self.bot.texts(7)))
+        self.assertTrue(any("+0.8R" in m and "بسته شد" in m and "پیپ" not in m for m in self.bot.texts("-100123")))
 
     def test_revision_dm_carries_pips(self):
         gp = self.gp
@@ -2123,7 +2125,7 @@ class SignalCardsAndPhotos(BotBase):
         self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sig['sid']}"])
         self.cmd(gp.cmd_revise, OWNER, f"/revise {sig['sid']}\nsl 2646\ntp 2660 2670", [sig["sid"]])
         dm = [m for m in self.bot.texts(7) if "نسخه 2" in m][-1]
-        self.assertIn("45 پیپ", dm)                           # حد ضرر تازه: 2650.5 − 2646 = 4.5 دلار = 45 پیپ
+        self.assertNotIn("پیپ", dm)
         self.assertIn("1:", dm)
 
 
@@ -2449,9 +2451,9 @@ class SignalCard(BotBase):
     def test_card_data_pips_rr_and_levels(self):
         gp = self.gp
         d = gp.card_data(self.snap(), with_prices=False)
-        self.assertEqual((d["risk_pips"], d["reward_pips"], d["rr"], d["buy"]), ("60", "90", "1:1.5", True))
+        self.assertEqual((d["risk_r"], d["reward_r"], d["rr"], d["buy"]), ("1R", "1.5R", "1:1.5", True))
         self.assertEqual([lv["name"] for lv in d["levels"]], ["SL", "ENTRY", "TP1", "TP2"])
-        self.assertEqual(d["levels"][0]["pips"], "-60")
+        self.assertEqual(d["levels"][0]["r"], "-1R")
         self.assertEqual(d["levels"][2]["rr"], "1:0.7")
 
     def test_render_public_and_full_are_valid_png_and_differ(self):
@@ -2545,7 +2547,7 @@ class SignalCard(BotBase):
         sig = self.draft()
         self.click(OWNER, f"adm:pub:{sig['sid']}")
         post = self.bot.texts("-100123")[0]
-        self.assertIn("1:0.8", post); self.assertIn("پیپ", post)
+        self.assertIn("1:0.8", post); self.assertIn("1R", post); self.assertNotIn("پیپ", post)
 
     def test_custom_notice_text_is_escaped_and_resettable(self):
         gp = self.gp

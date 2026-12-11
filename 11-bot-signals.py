@@ -14,8 +14,8 @@ def _entry_text(snap: dict) -> str:
 
 def levels_block(snap: dict, with_prices: bool = True) -> Raw:
     """
-    سطوح سیگنال همراه با پیپ و ریوارد هر هدف.
-    with_prices=False ⇒ نسخه‌ی عمومی کانال: فقط فاصله‌ها به پیپ، بدون قیمت‌ها.
+    سطوح سیگنال همراه با ریوارد (R) هر هدف.
+    with_prices=False ⇒ نسخه‌ی عمومی کانال: فقط ریسک و ریوارد، بدون قیمت‌ها.
     """
     m = metrics_of(snap)
     lines = []
@@ -25,13 +25,13 @@ def levels_block(snap: dict, with_prices: bool = True) -> Raw:
         else:
             lines.append(t("lv_entry_range", low=fmt_price(snap["entry_low"]), high=fmt_price(snap["entry_high"]),
                            price=fmt_price(snap["entry"])))
-        lines.append(t("lv_sl", price=fmt_price(snap["sl"]), pips=fmt_pips(m["risk"])))
+        lines.append(t("lv_sl", price=fmt_price(snap["sl"])))
         for i, tp in enumerate(m["targets"], 1):
-            lines.append(t("lv_tp", n=i, price=fmt_price(tp["price"]), pips=fmt_pips(tp["pips"]), rr=fmt_rr(tp["rr"])))
+            lines.append(t("lv_tp", n=i, price=fmt_price(tp["price"]), rr=fmt_rr(tp["rr"])))
     else:
-        lines.append(t("lv_pub_sl", pips=fmt_pips(m["risk"])))
+        lines.append(t("lv_pub_sl"))
         for i, tp in enumerate(m["targets"], 1):
-            lines.append(t("lv_pub_tp", n=i, pips=fmt_pips(tp["pips"]), rr=fmt_rr(tp["rr"])))
+            lines.append(t("lv_pub_tp", n=i, rr=fmt_rr(tp["rr"])))
     return Raw("\n".join(lines))
 
 def _notes_block(snap: dict) -> Raw:
@@ -56,7 +56,7 @@ def signal_detail_text(snap: dict, p: dict) -> str:
              notes=_notes_block(snap), pid=p["pid"])
 
 def channel_text(sig: dict) -> str:
-    """پست کانال: پیپ و ریوارد همیشه؛ قیمت‌ها و توضیح فقط اگر تنظیم channel_show_levels روشن باشد."""
+    """پست کانال: ریوارد همیشه؛ قیمت‌ها و توضیح فقط اگر تنظیم channel_show_levels روشن باشد."""
     show_levels = bool(cfg().get("channel_show_levels"))
     minutes = int((parse_iso(sig["valid_until"]) - parse_iso(sig["published_at"])).total_seconds() // 60)
     return t("channel_signal", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[sig["direction"]],
@@ -116,7 +116,7 @@ def signal_link(sid: str) -> str:
     return f"https://t.me/{BOT_USERNAME}?start=sig_{sid}"
 
 def channel_is_notice() -> bool:
-    """پیش‌فرض: پست کانال فقط اطلاعیه است (بدون جهت، پیپ، ریوارد و قیمت). teaser = رفتار قدیمی."""
+    """پیش‌فرض: پست کانال فقط اطلاعیه است (بدون جهت، ریوارد و قیمت). teaser = رفتار قدیمی."""
     return str(cfg().get("channel_post_mode") or "notice") != "teaser"
 
 def channel_notice_text(sig: dict) -> str:
@@ -133,7 +133,7 @@ def channel_notice_text(sig: dict) -> str:
 
 async def publish_to_channel(bot: Bot, sig: dict):
     """
-    (موفق؟, توضیح). پست کانال: جهت، فاصله‌ها به پیپ، ریسک به ریوارد و مهلت (قیمت‌ها فقط با channel_show_levels).
+    (موفق؟, توضیح). پست کانال: جهت، ریسک به ریوارد و مهلت (قیمت‌ها فقط با channel_show_levels).
     اگر سیگنال عکس دارد و «عکس در کانال» روشن است، همراه پست می‌رود؛ خطای عکس به ارسال بدون عکس برمی‌گردد.
     """
     if not CHANNEL_ID:
@@ -197,12 +197,10 @@ _CLOSE_LABEL = {"stop_loss": "استاپ", "loss": "ضرر", "profit": "سود",
                 "breakeven": "نتیجه", "risk_free_exit": "نتیجه"}
 
 def channel_closed_text(sig: dict, note: str = "") -> str:
-    """متن پست کانال برای بسته‌شدن سیگنال: برچسب (سود/استاپ/ضرر)، قیمت خروج، پیپ و ریوارد مطابق نتیجه‌ی واقعی."""
-    pip = pip_for(sig)
-    ref_pips = signed_pips(sig["direction"], sig["entry"], sig["exit_price"], pip)
+    """متن پست کانال برای بسته‌شدن سیگنال: برچسب (سود/استاپ/ضرر)، قیمت خروج و ریوارد (R) مطابق نتیجه‌ی واقعی."""
     return t("channel_closed", sid=sig["sid"], direction=DIRECTION_FA[sig["direction"]],
              outcome=outcome_label(sig), label=_CLOSE_LABEL.get(sig.get("outcome"), "نتیجه"),
-             exit_price=fmt_price(sig["exit_price"]), pips=fmt_pips(ref_pips, signed=True),
+             exit_price=fmt_price(sig["exit_price"]),
              rr=_fmt_r(sig.get("exit_rr"))) + str(_admin_note(note))
 
 def _tps_line(sig: dict, tps) -> str:
@@ -223,7 +221,7 @@ def tp_change_member_text(sig: dict, old, new, note: str = "") -> str:
 
 def _rf_stats(sig: dict, price) -> dict:
     info = classify_outcome(sig, norm_number(str(price)))
-    return {"pips": fmt_pips(info["exit_pips"], signed=True), "rr": _fmt_r(info["exit_rr"])}
+    return {"rr": _fmt_r(info["exit_rr"])}
 
 def channel_event_text(kind: str, sig: dict, price=None, note: str = "", reason: str = "") -> str:
     """متن دقیق پست کانال برای هر رخداد (برای پیش‌نمایش و ارسال)، همراه توضیح یا دلیل مدیر اگر وجود داشته باشد.
@@ -286,7 +284,6 @@ async def notify_results(bot: Bot, closed: dict, to_channel: bool = True,
                          channel_photo: Optional[str] = None, member_photo: Optional[str] = None,
                          to_members: bool = True):
     sig = closed["signal"]
-    pip = pip_for(sig)
     if to_channel:
         await channel_send(bot, channel_closed_text(sig, sig.get("close_note") or ""), channel_photo)
     if not to_members:
@@ -299,7 +296,6 @@ async def notify_results(bot: Bot, closed: dict, to_channel: bool = True,
             m = await send_card(bot, p["uid"], t("signal_result_dm", sid=sig["sid"], symbol=sym_of(sig), direction=DIRECTION_FA[p["direction"]],
                                                  outcome=outcome_label(sig), entry=fmt_price(p["entry_ref"]),
                                                  exit_price=fmt_price(r["exit_price"]),
-                                                 pips=fmt_pips(to_pips(r["price_move"], pip), signed=True),
                                                  rr=_fmt_r(sig.get("exit_rr")), lot=fmt_lot(p["lot"]),
                                                  lot_label=Raw("حجم" if cfg().get("sizing_mode", "risk") == "risk" else ("حجم بیت‌کوین" if is_btc(sig) else "لات ثابت")),
                                                  net=fmt_pnl(r["net"]), note=note), None, member_photo)

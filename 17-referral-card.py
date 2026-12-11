@@ -140,7 +140,9 @@ def render_account_card(u: dict, avatar_bytes: bytes = b"") -> bytes:
     bal = u.get("verified_balance", u.get("declared_balance"))
     fields = [
         ("درصد کارمزد", fmt_pct(u.get("fee_pct")) if u.get("fee_pct") not in (None, "") else "ثبت نشده", _REF_WHITE),
-        ("لات ثابت", fmt_lot(u.get("lot")) if u.get("lot") not in (None, "") else "ثبت نشده", _REF_GOLD),
+        (("ریسک ثابت", fmt_money(user_risk_usd(u)) if user_risk_usd(u) else "ثبت نشده", _REF_GOLD)
+         if cfg().get("sizing_mode", "risk") == "risk" else
+         ("لات ثابت", fmt_lot(u.get("lot")) if u.get("lot") not in (None, "") else "ثبت نشده", _REF_GOLD)),
         ("موجودی اولیه حساب", fmt_money(bal) if bal not in (None, "") else "ثبت نشده", _REF_WHITE),
     ]
     for x, (label, value, color) in zip(_ref_cols(), fields):
@@ -216,7 +218,8 @@ def _ref_hash(payload: dict) -> str:
 def _ref_account_key(u: dict) -> str:
     fp = _ref_hash({"v": _REF_CARD_VER, "uid": int(u["uid"]), "n": u.get("full_name") or "", "un": u.get("username") or "",
                     "vb": u.get("verified_balance"), "db": u.get("declared_balance"),
-                    "lot": u.get("lot"), "fee": u.get("fee_pct")})
+                    "lot": u.get("lot"), "fee": u.get("fee_pct"),
+                    "risk": u.get("risk_usd"), "sm": cfg().get("sizing_mode", "risk")})
     return f"acct:{int(u['uid'])}:{fp}"
 
 
