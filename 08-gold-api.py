@@ -158,12 +158,30 @@ def api_signals():
     return api_ok([{**s, "participants": storage.participations.count({"signal_id": s["sid"], "status": "active"})}
                    for s in signals_of_day(day)])
 
+async def _push_draft_to_admins(sig: dict):
+    """کارت پیش‌نویس با دکمه‌های همیشگی (انتشار، ویرایش، حذف و...) همان لحظه برای مالک‌ها/مدیران سیگنال."""
+    for uid in sorted(OWNER_IDS):
+        if can(uid, "*"):
+            try:
+                await send_draft_card(bot_instance, uid, sig)
+            except Exception:
+                log.exception(f"ارسال کارت پیش‌نویس {sig.get('sid')} به {uid}")
+
+def _notify_draft(sig: dict) -> bool:
+    """بدون انتظار (پاسخ API معطل گرفتن قیمت لحظه‌ای نمی‌شود)؛ اگر ربات آماده نباشد False."""
+    if bot_instance is None or bot_loop is None or not bot_ready_event.is_set():
+        return False
+    asyncio.run_coroutine_threadsafe(_push_draft_to_admins(sig), bot_loop)
+    return True
+
 @api.post("/api/signals")
 @api_route
 def api_signal_create():
     b = _json_body()
     data = parse_signal_text(b["text"]) if b.get("text") else _signal_from_json(b)
-    return api_ok(create_signal(API_ACTOR, data), 201)
+    sig = create_signal(API_ACTOR, data)
+    notified = False if b.get("notify") is False else _notify_draft(sig)   # notify=false ⇒ بدون کارت در ربات
+    return api_ok({**sig, "notified": notified}, 201)
 
 @api.get("/api/signals/<sid>")
 @api_route
