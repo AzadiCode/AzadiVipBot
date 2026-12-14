@@ -162,8 +162,7 @@ def signal_body(s: dict) -> Raw:
         valid = t("a_valid_draft", minutes=s["valid_min"])
     else:
         valid = t("a_valid_live", until=fmt_dt(s["valid_until"]))
-    image = t("a_image_none") if not s.get("image_file_id") else \
-        t("a_image_public" if s.get("image_public", True) else "a_image_private")
+    image = t("a_image_private" if s.get("image_file_id") else "a_image_none")
     return Raw(t("a_signal_body", symbol=sym_of(s), direction=DIRECTION_FA[s["direction"]], levels=levels_block(s),
                  rr=fmt_rr(metrics_of(s)["rr_last"]), valid=valid, image=image, notes=_notes_block(s)))
 
@@ -173,8 +172,7 @@ def draft_rows(s: dict) -> list:
     rows = []
     if s.get("image_file_id"):
         rows.append([(BTN["a_img_change"], f"adm:sgi:{sid}"), (BTN["a_img_remove"], f"adm:sgir:{sid}")])
-        rows.append([(BTN["a_img_pub_on"] if s.get("image_public", True) else BTN["a_img_pub_off"], f"adm:sgt:{sid}"),
-                     (BTN["a_preview"], f"adm:pv:{sid}")])
+        rows.append([(BTN["a_preview"], f"adm:pv:{sid}")])
     else:
         rows.append([(BTN["a_img_add"], f"adm:sgi:{sid}")])
     rows.append([(BTN["a_set_valid"].format(minutes=s["valid_min"]), f"adm:sgv:{sid}"), (BTN["a_set_note"], f"adm:sgn:{sid}")])
@@ -822,9 +820,6 @@ async def cb_admin(update: Update, ctx: ContextTypes.DEFAULT_TYPE, data: str):
         return await refresh_draft(update, bot, uid, need_signal(p[1]))
     if act == "sgir":
         return await refresh_draft(update, bot, uid, update_draft(p[1], uid, clear_image=True))
-    if act == "sgt":
-        s = need_signal(p[1])
-        return await refresh_draft(update, bot, uid, update_draft(p[1], uid, image_public=not s.get("image_public", True)))
     if act == "pv":
         return await send_draft_card(bot, uid, need_signal(p[1]))
     if act == "sg":

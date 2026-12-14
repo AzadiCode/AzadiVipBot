@@ -134,25 +134,23 @@ def channel_notice_text(sig: dict) -> str:
 async def publish_to_channel(bot: Bot, sig: dict):
     """
     (موفق؟, توضیح). پست کانال: جهت، ریسک به ریوارد و مهلت (قیمت‌ها فقط با channel_show_levels).
-    اگر سیگنال عکس دارد و «عکس در کانال» روشن است، همراه پست می‌رود؛ خطای عکس به ارسال بدون عکس برمی‌گردد.
+    کانال همیشه کارت خودکار را می‌گیرد؛ عکس دستی ادمین به کانال نمی‌رود. خطای عکس به ارسال بدون عکس برمی‌گردد.
     """
     if not CHANNEL_ID:
         return False, "AZADI_CHANNEL_ID تنظیم نشده است"
     notice = channel_is_notice()
     text = channel_notice_text(sig) if notice else channel_text(sig)
     markup = kb([(BTN["get_signal"], None, signal_link(sig["sid"]))])
-    photo = sig.get("image_file_id") if sig.get("image_public", True) else None
-    if not sig.get("image_file_id"):                   # عکس دستی ندارد ⇒ file_id کارت از آرشیو تلگرام
-        variant = "notice" if notice else "full"
-        try:
-            photo = await media_file_id(
-                bot, signal_media_key(sig, variant),
-                lambda: card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice),
-                caption=f"آرشیو کارت {variant} سیگنال {sig.get('sid')}"
-            )
-        except Exception:
-            log.exception("آماده‌سازی کارت سیگنال ناموفق بود؛ پست بدون عکس ارسال می‌شود")
-            photo = None
+    photo = None                                       # عکس دستی ادمین فقط برای مشارکت‌کنندگان است، نه کانال
+    variant = "notice" if notice else "full"
+    try:
+        photo = await media_file_id(
+            bot, signal_media_key(sig, variant),
+            lambda: card_for(sig, with_prices=bool(cfg().get("channel_show_levels")) and not notice, notice=notice),
+            caption=f"آرشیو کارت {variant} سیگنال {sig.get('sid')}"
+        )
+    except Exception:
+        log.exception("آماده‌سازی کارت سیگنال ناموفق بود؛ پست بدون عکس ارسال می‌شود")
     last_err = ""
     for attempt in range(3):                           # تا ۳ تلاش (قطعی/کندی لحظه‌ای تلگرام)
         try:

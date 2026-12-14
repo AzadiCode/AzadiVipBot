@@ -2067,22 +2067,14 @@ class SignalCardsAndPhotos(BotBase):
         run(gp.on_newsignal_photo(self.photo_update(7, "/newsignal\nbuy 2650\nsl 2640\ntp 2660"), self.ctx()))
         self.assertEqual(gp.storage.signals.count({}), 0)
 
-    def test_image_goes_to_channel_and_member_unless_private(self):
+    def test_manual_image_only_goes_to_participants(self):
         gp = self.gp
         run(gp.on_newsignal_photo(self.photo_update(OWNER, "/newsignal\nbuy 2650.5\nsl 2645\ntp 2655 2660"), self.ctx()))
         sid = gp.storage.signals.get({})["sid"]
-        self.click(OWNER, f"adm:sgt:{sid}")                       # عکس فقط برای مشارکت‌کنندگان
-        self.assertFalse(gp.get_signal(sid)["image_public"])
         self.click(OWNER, f"adm:pub:{sid}")
         self.assertNotIn(("-100123", "IMG"), self.bot.photos)
         self.cmd(gp.cmd_start, 7, "/start", [f"sig_{sid}"])
         self.assertIn((7, "IMG"), self.bot.photos)                # عضو عکس را کنار کارت می‌گیرد
-
-    def test_public_image_is_posted_in_channel(self):
-        gp = self.gp
-        run(gp.on_newsignal_photo(self.photo_update(OWNER, "/newsignal\nbuy 2650.5\nsl 2645\ntp 2655"), self.ctx()))
-        self.click(OWNER, f"adm:pub:{gp.storage.signals.get({})['sid']}")
-        self.assertIn(("-100123", "IMG"), self.bot.photos)
 
     def test_edit_valid_note_and_remove_image(self):
         gp = self.gp
