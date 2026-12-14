@@ -158,8 +158,36 @@ def api_signals():
     return api_ok([{**s, "participants": storage.participations.count({"signal_id": s["sid"], "status": "active"})}
                    for s in signals_of_day(day)])
 
-async def _push_draft_to_admins(sig: dict):
+async def _store_draft_image(sig: dict, raw: bytes) -> dict:
+    """عکس چارت را یک‌بار به تلگرام می‌فرستد تا file_id بگیرد، پیام موقت را پاک می‌کند و file_id را در پیش‌نویس ذخیره می‌کند."""
+    import io
+    for uid in sorted(OWNER_IDS):
+        try:
+            m = await bot_instance.send_photo(uid, photo=io.BytesIO(raw), caption="⏳")
+            fid = m.photo[-1].file_id
+            try:
+                await bot_instance.delete_message(uid, m.message_id)
+            except Exception:
+                pass
+            return update_draft(sig["sid"], API_ACTOR, image_file_id=fid)
+        except Exception:
+            log.exception(f"ذخیره‌ی عکس پیش‌نویس {sig.get('sid')}")
+    return sig
+
+def _decode_image(b64) -> bytes:
+    """base64 ⇒ بایت‌های PNG/JPEG (تا ۸ مگابایت)؛ نامعتبر ⇒ b''."""
+    import base64
+    try:
+        raw = base64.b64decode(str(b64 or ""), validate=False)
+    except Exception:
+        return b""
+    ok = raw[:4] == b"\x89PNG" or raw[:2] == b"\xff\xd8"
+    return raw if ok and 0 < len(raw) <= 8_000_000 else b""
+
+async def _push_draft_to_admins(sig: dict, raw: bytes = b""):
     """کارت پیش‌نویس با دکمه‌های همیشگی (انتشار، ویرایش، حذف و...) همان لحظه برای مالک‌ها/مدیران سیگنال."""
+    if raw:
+        sig = await _store_draft_image(sig, raw)
     for uid in sorted(OWNER_IDS):
         if can(uid, "*"):
             try:
@@ -167,11 +195,11 @@ async def _push_draft_to_admins(sig: dict):
             except Exception:
                 log.exception(f"ارسال کارت پیش‌نویس {sig.get('sid')} به {uid}")
 
-def _notify_draft(sig: dict) -> bool:
+def _notify_draft(sig: dict, raw: bytes = b"") -> bool:
     """بدون انتظار (پاسخ API معطل گرفتن قیمت لحظه‌ای نمی‌شود)؛ اگر ربات آماده نباشد False."""
     if bot_instance is None or bot_loop is None or not bot_ready_event.is_set():
         return False
-    asyncio.run_coroutine_threadsafe(_push_draft_to_admins(sig), bot_loop)
+    asyncio.run_coroutine_threadsafe(_push_draft_to_admins(sig, raw), bot_loop)
     return True
 
 @api.post("/api/signals")
@@ -180,8 +208,9 @@ def api_signal_create():
     b = _json_body()
     data = parse_signal_text(b["text"]) if b.get("text") else _signal_from_json(b)
     sig = create_signal(API_ACTOR, data)
-    notified = False if b.get("notify") is False else _notify_draft(sig)   # notify=false ⇒ بدون کارت در ربات
-    return api_ok({**sig, "notified": notified}, 201)
+    raw = _decode_image(b.get("image_b64"))                 # عکس چارت (اختیاری) ؛ در پیش‌نویس ذخیره می‌شود
+    notified = False if b.get("notify") is False else _notify_draft(sig, raw)   # notify=false ⇒ بدون کارت (و بدون عکس)
+    return api_ok({**sig, "notified": notified, "image": bool(raw) and notified}, 201)
 
 @api.get("/api/signals/<sid>")
 @api_route
