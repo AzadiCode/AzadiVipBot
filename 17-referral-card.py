@@ -276,7 +276,7 @@ async def account_profile_card(bot, u: dict):
 
 async def referral_profile_card(bot, u: dict):
     """file_id کارت «پورسانت و درآمد دلاری»."""
-    st, pct = referral_stats(u["uid"]), cfg()["referral_pct"]
+    st, pct = referral_stats(u["uid"]), referral_rate(u["uid"])
     return await _ref_card_file_id(bot, _ref_income_key(u, st, pct), u, lambda av: render_income_card(u, st, pct, av),
                                    f"آرشیو کارت پورسانت کاربر {u['uid']}")
 

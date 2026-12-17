@@ -160,6 +160,7 @@ def main():
     migrate_database()                       # مهاجرت خودکار داده‌ی قدیمی (بی‌خطر و تکراری‌پذیر)
     migrate_fee_basis()                      # هماهنگ‌سازی حساب اعضا با کارمزد بر پایه‌ی لات (یک‌بار)
     migrate_fee_tiers5()                     # پله‌های ۵‌گانه‌ی کارمزد/لات (یک‌بار)
+    migrate_referral_tiers()                 # نرخ پلکانی پورسانت معرف روی سهم‌های امروز (یک‌بار)
     threading.Thread(target=run_api, daemon=True, name="api").start()
     if WEBHOOK_URL:
         log.info("حالت وب‌هوک")

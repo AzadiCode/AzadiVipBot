@@ -51,6 +51,19 @@ def _refresh_ref_card(uid):
             log.exception("به‌روزرسانی کارت معرف ناموفق بود")
 
 
+def referral_rate(referrer_uid) -> Decimal:
+    """
+    درصد سهم معرف بر اساس تعداد تریدر فعال (عضو تأییدشده) او:
+    کمتر از referral_active_min ⇒ referral_pct_low (پیش‌فرض ۱۰٪)؛ برابر یا بیشتر ⇒ referral_pct (پیش‌فرض ۲۰٪).
+    """
+    s = cfg()
+    try:
+        active = storage.users.count({"referrer": int(referrer_uid), "validation": "approved"})
+    except Exception:
+        active = len([x for x in storage.users.find({"referrer": int(referrer_uid)}) if x.get("validation") == "approved"])
+    return D(s["referral_pct"]) if active >= int(s["referral_active_min"]) else D(s["referral_pct_low"])
+
+
 def accrue_referral(inv: dict):
     """
     سهم معرف از یک صورت‌حساب دارای کارمزد. ایمن در برابر اجرای دوباره (برای هر صورت‌حساب فقط یک سهم).
@@ -64,12 +77,13 @@ def accrue_referral(inv: dict):
         ref = (u or {}).get("referrer")
         if not ref:
             return None
-        amount = q2(D(inv["amount"]) * D(s["referral_pct"]) / 100)
+        rate = referral_rate(ref)
+        amount = q2(D(inv["amount"]) * rate / 100)
         if amount <= 0:
             return None
         stored = get_invoice(inv["invoice_id"]) or inv
         doc = {"eid": new_id("R"), "referrer": ref, "referred": inv["uid"], "invoice_id": inv["invoice_id"],
-               "day": inv["day"], "fee": inv["amount"], "pct": s["referral_pct"], "amount": float(amount),
+               "day": inv["day"], "fee": inv["amount"], "pct": float(rate), "amount": float(amount),
                "status": "payable" if stored.get("status") == "Paid" else "pending",
                "created_at": now_iso(), "payable_at": None, "paid_at": None, "paid_by": None}
         storage.referral_earnings.insert(doc)
@@ -80,6 +94,38 @@ def accrue_referral(inv: dict):
     except Exception:
         log.exception("خطا در ثبت سهم معرف")
         return None
+
+
+def migrate_referral_tiers() -> None:
+    """
+    یک‌بار هنگام بالا آمدن ربات: سهم‌های پرداخت‌نشده‌ی «روز معاملاتی امروز» (و سهم‌هایی که امروز ساخته شده‌اند)
+    با نرخ پلکانی جدید دوباره حساب می‌شوند؛ سهم‌های «پرداخت‌شده» و روزهای قبل دست‌نخورده می‌مانند.
+    """
+    try:
+        key = "migration:referral_tiers_v1"
+        if storage.settings.get({"key": key}):
+            return
+        day = trading_day()
+        start = iso(day_bounds(day)[0])
+        n = 0
+        for e in storage.referral_earnings.find({}):
+            if e.get("status") not in ("pending", "payable"):
+                continue
+            if not (e.get("day") == day or str(e.get("created_at") or "") >= start):
+                continue
+            rate = referral_rate(e["referrer"])
+            amount = float(q2(D(e["fee"]) * rate / 100))
+            if float(e.get("pct") or 0) == float(rate) and float(e["amount"]) == amount:
+                continue
+            storage.referral_earnings.update({"eid": e["eid"]}, set={"pct": float(rate), "amount": amount,
+                                                                      "pct_before": e.get("pct"), "amount_before": e.get("amount")})
+            audit(0, "referral.retier", e["eid"], {"pct": float(rate), "amount": amount, "old_pct": e.get("pct")})
+            _refresh_ref_card(e.get("referrer"))
+            n += 1
+        storage.settings.upsert({"key": key}, {"done_at": now_iso()})
+        log.warning("[referral-migrate] نرخ پلکانی روی %s سهم امروز اعمال شد", n)
+    except Exception:
+        log.exception("[referral-migrate] ناموفق (ربات ادامه می‌دهد)")
 
 
 def release_referral(invoice_id: str):
@@ -123,7 +169,7 @@ def referral_screen(u: dict):
     if not cfg()["referral_enabled"]:
         return t("ref_disabled"), kb(menu_button())
     st = referral_stats(u["uid"])
-    text = t("ref_home", pct=fmt_pct(cfg()["referral_pct"]),
+    text = t("ref_home", pct=fmt_pct(referral_rate(u["uid"])),
              invited=st["invited"], active=st["active"], pending=fmt_money(st["pending"]),
              payable=fmt_money(st["payable"]), paid=fmt_money(st["paid"]))
     rows = [[(BTN["ref_guide"], "ref:guide")]]
@@ -169,7 +215,9 @@ def referral_banner(uid: int) -> str:
 
 def referral_guide_screen(u: dict):
     """راهنمای کسب درآمد: توضیح کامل، مثال، قوانین و دکمه‌ی دریافت بنر اختصاصی."""
-    text = t("ref_guide_text", pct=fmt_pct(cfg()["referral_pct"]))
+    s = cfg()
+    text = t("ref_guide_text", pct=fmt_pct(referral_rate(u["uid"])), low=fmt_pct(s["referral_pct_low"]),
+             high=fmt_pct(s["referral_pct"]), min=s["referral_active_min"])
     rows = []
     if ref_link(u["uid"]):
         rows.append([(BTN["ref_share"], "ref:banner")])

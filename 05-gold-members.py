@@ -80,10 +80,12 @@ def set_setting(key: str, raw, actor: int):
             raise ValueError("فقط notice یا teaser")
         if key == "card_lang" and val not in ("fa", "en", "mix"):
             raise ValueError("فقط fa یا en یا mix")
+        if key == "referral_active_min" and val < 1:
+            raise ValueError("حداقل ۱")
         if key in ("lot_step", "btc_lot_step", "btc_lot_min", "btc_lot_max", "btc_contract_size",
                    "btc_pip_size", "btc_ref_gold_stop") and val <= 0:
             raise ValueError("باید بزرگ‌تر از صفر باشد")
-        if (key.startswith("fee_pct") or key == "referral_pct") and val is not None and not 0 <= val <= 100:
+        if (key.startswith("fee_pct") or key in ("referral_pct", "referral_pct_low")) and val is not None and not 0 <= val <= 100:
             raise ValueError("بین ۰ تا ۱۰۰")
     except Exception as e:
         msg = str(e)

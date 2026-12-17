@@ -162,7 +162,9 @@ SETTINGS_SCHEMA = {
     # دعوت و درآمد (معرف)
     "referral_photo":   ("str",    "",    "شناسه‌ی فایل عکس بنر دعوت. با دستور /invitephoto تنظیم می‌شه؛ دستی عوضش نکن (حذف: /invitephoto off)"),
     "referral_enabled":  ("bool",   True,  "فعال‌بودن بخش همکاری و درآمد (معرف)"),
-    "referral_pct":      ("float",  20.0,  "درصد سهم معرف از کارمزد پرداخت‌شده‌ی تریدر معرفی‌شده"),
+    "referral_pct":      ("float",  20.0,  "درصد سهم معرف از کارمزد تریدر معرفی‌شده وقتی تعداد تریدرهای فعالش به حد لازم رسیده باشد (پیش‌فرض ۲۰٪)"),
+    "referral_pct_low":  ("float",  10.0,  "درصد سهم معرف وقتی تریدرهای فعالش کمتر از حد لازم است (پیش‌فرض ۱۰٪). مثال: /set referral_pct_low 10"),
+    "referral_active_min": ("int",  5,     "حداقل تعداد تریدر فعال (عضو تأییدشده) برای دریافت نرخ کامل referral_pct (پیش‌فرض ۵). مثال: /set referral_active_min 5"),
     # عضویت اجباری در کانال
     "force_join_enabled": ("bool", True, "عضویت اجباری: کاربر تا در کانال (AZADI_CHANNEL_ID) عضو نشده نمی‌تواند ثبت‌نام را شروع یا ادامه دهد. بدون AZADI_CHANNEL_ID اثری ندارد. مثال: /set force_join_enabled 0"),
     "channel_link":       ("str",   CHANNEL_JOIN_LINK, "لینک دکمه‌ی عضویت در کانال (مثلاً https://t.me/mychannel یا لینک دعوت کانال خصوصی)؛ خالی (-) = برای کانال عمومی خودکار از یوزرنیم ساخته می‌شود"),
@@ -201,7 +203,7 @@ SETTINGS_GROUPS = [
     ("start", "پیام شروع", "عکس بالای پیام خوش‌آمد /start. راهنما: /startphoto",
      ["welcome_photo"]),
     ("referral", "همکاری و درآمد", "سهم معرف و عکس بنر دعوت. راهنما: /invitephoto",
-     ["referral_enabled", "referral_pct", "referral_photo"]),
+     ["referral_enabled", "referral_pct", "referral_pct_low", "referral_active_min", "referral_photo"]),
     ("support", "پشتیبانی", "راه ارتباط عضو با پشتیبانی",
      ["support_contact"]),
 ]
